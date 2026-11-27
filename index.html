@@ -145,6 +145,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .log .ac { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
 .empty { padding: 18px 12px; text-align: center; color: var(--muted); font-size: 14px; display: block !important; }
 
+.picks { display: flex; flex-direction: column; gap: 8px; }
+.btn.pick { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; width: 100%; background: var(--surface2); color: var(--ink); border: 2px solid var(--line); font-weight: 600; padding: 10px 14px; }
+.btn.pick:hover { border-color: var(--accent); }
+.btn.pick .pk-id { font-family: var(--font-mono); font-size: 14px; color: var(--accent); }
+.btn.pick .pk-d { font-size: 15px; }
+.btn.pick .pk-s { font-size: 12.5px; color: var(--muted); font-weight: 500; }
 .closebar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .closebar .hint { margin: 0; }
 .closed-banner { width: 100%; background: var(--miss-bg); color: var(--miss); border: 2px solid var(--miss); border-radius: 14px; padding: 12px 16px; font-size: 16px; font-weight: 600; }
@@ -413,13 +419,13 @@ body.closed [data-undo] { display: none; }
     var c = { ok: 0, bad: 0, other: 0 }, k, r;
     for (k in S.results) { r = S.results[k]; if (r.status === 'ok') c.ok++; else if (r.status === 'bad') c.bad++; else c.other++; }
     var plated = 0, done = 0, dOk = 0, dBad = 0;
-    unitRows().forEach(function (x) { if (x[F.et]) { plated++; var rr = S.results[x[F.id]]; if (rr) { done++; if (rr.status === 'ok') dOk++; else dBad++; } } });
+    unitRows().forEach(function (x) { plated++; var rr = S.results[x[F.id]]; if (rr) { done++; if (rr.status === 'ok') dOk++; else dBad++; } });
     return { ok: c.ok, bad: c.bad, other: c.other, novos: S.novos.length, plated: plated, pend: Math.max(0, plated - done), done: done, dOk: dOk, dBad: dBad };
   }
   function renderStats() {
     var c = counts();
     $('#stats').innerHTML =
-      '<div class="stat"><b>' + c.plated + '</b><span>Com placa na unidade</span></div>' +
+      '<div class="stat"><b>' + c.plated + '</b><span>Bens na unidade</span></div>' +
       '<div class="stat ok"><b>' + c.ok + '</b><span>Conferem</span></div>' +
       '<div class="stat bad"><b>' + c.bad + '</b><span>Não batem</span></div>' +
       '<div class="stat bad"><b>' + c.other + '</b><span>Outra unidade</span></div>' +
@@ -429,7 +435,7 @@ body.closed [data-undo] { display: none; }
     $('#bar').innerHTML = '<i class="b-ok" style="width:' + (c.dOk / t * 100) + '%"></i><i class="b-bad" style="width:' + (c.dBad / t * 100) + '%"></i>';
     $('#bar').setAttribute('aria-valuenow', pct);
     $('#progPct').textContent = pct + '%';
-    $('#progTxt').textContent = 'concluído · ' + c.done + ' de ' + c.plated + ' bens com placa' + (S.unit ? ' em ' + S.unit : '');
+    $('#progTxt').textContent = 'concluído · ' + c.done + ' de ' + c.plated + ' bens' + (S.unit ? ' em ' + S.unit : '');
   }
   /* ---------- encerramento da contagem da unidade ---------- */
   var CLOSED = {}, CK = 'conf-encerrado-v1';
@@ -446,7 +452,7 @@ body.closed [data-undo] { display: none; }
     if (!S.unit) { el.innerHTML = ''; return; }
     if (cl) {
       var c = CLOSED[S.unit];
-      el.innerHTML = '<div class="closed-banner"><b>Contagem encerrada</b> · ' + esc(S.unit) + ' · ' + esc(fmtDt(c.encerrado_em)) + ' por ' + esc(c.conferente) + ' · ' + (c.faltam ? c.faltam + ' bens ficaram sem conferir' : 'todos os bens com placa foram conferidos') + '</div>';
+      el.innerHTML = '<div class="closed-banner"><b>Contagem encerrada</b> · ' + esc(S.unit) + ' · ' + esc(fmtDt(c.encerrado_em)) + ' por ' + esc(c.conferente) + ' · ' + (c.faltam ? c.faltam + ' bens ficaram sem conferir' : 'todos os bens foram conferidos') + '</div>';
       return;
     }
     el.innerHTML = '<button class="btn miss" id="btnEncerrar" type="button">Encerrar a contagem desta filial</button><span class="hint">Use só quando terminar. Depois não dá para voltar a contar.</span>';
@@ -454,7 +460,7 @@ body.closed [data-undo] { display: none; }
   }
   function openClose() {
     var c = counts();
-    $('#closeTxt').innerHTML = 'Você vai encerrar a contagem de <b>' + esc(S.unit) + '</b>. ' + (c.pend ? 'Ainda faltam <b>' + c.pend + '</b> de <b>' + c.plated + '</b> bens com placa; o administrador vai ver o que faltou.' : 'Todos os <b>' + c.plated + '</b> bens com placa foram conferidos.');
+    $('#closeTxt').innerHTML = 'Você vai encerrar a contagem de <b>' + esc(S.unit) + '</b>. ' + (c.pend ? 'Ainda faltam <b>' + c.pend + '</b> de <b>' + c.plated + '</b> bens; o administrador vai ver o que faltou.' : 'Todos os <b>' + c.plated + '</b> bens foram conferidos.');
     $('#closeMsg').textContent = ''; $('#closeGo').disabled = false; $('#closeDlg').hidden = false; $('#closeNo').focus();
   }
   $('#closeNo').onclick = function () { $('#closeDlg').hidden = true; };
@@ -488,7 +494,7 @@ body.closed [data-undo] { display: none; }
     var box = $('#result'), cur = S.cur;
     if (isClosed()) { S.cur = null; S.wiz = null; box.className = 'result idle'; box.textContent = 'Contagem encerrada nesta unidade. Não é possível conferir mais itens.'; return; }
     if (S.wiz) { renderWiz(); return; }
-    if (!cur) { box.className = 'result idle'; box.innerHTML = ROWS.length ? 'Digite a placa e aperte Enter. A descrição da base aparece aqui.' : 'Carregando a base…'; return; }
+    if (!cur) { box.className = 'result idle'; box.innerHTML = ROWS.length ? 'Digite a placa e aperte Enter. Bem sem placa: digite o código (ex.: BRA-01-195) ou parte da descrição.' : 'Carregando a base…'; return; }
     if (cur.kind === 'novo') {
       var n = cur.novo, fx = [['Tipo', n.tipo], ['Empresa', n.emp], ['Unidade', n.fil], ['Onde está', n.onde], ['NF / compra', n.nf]].filter(function (x) { return x[1]; });
       box.className = 'result';
@@ -501,6 +507,18 @@ body.closed [data-undo] { display: none; }
         '<div class="row"><button class="btn primary" id="btnClose" type="button">Ok</button><button class="btn ghost" id="btnUndoNew" type="button">Desfazer cadastro</button></div>';
       $('#btnClose').onclick = clearCur;
       $('#btnUndoNew').onclick = function () { var i = S.novos.indexOf(n); if (i >= 0) { S.novos.splice(i, 1); track({ tipo: 'desfeito', chave: n.ref }); } save(); toast('Cadastro desfeito'); clearCur(); renderAll(); };
+      return;
+    }
+    if (cur.kind === 'pick') {
+      var L = cur.list, shown = L.slice(0, 8);
+      box.className = 'result';
+      box.innerHTML = '<div class="desc"><p><b>' + L.length + '</b> bem(ns) desta unidade combinam com “' + esc(cur.typed) + '”. Toque no que está na sua frente:</p></div>' +
+        '<div class="picks">' + shown.map(function (r, i) { var d = S.results[r[F.id]]; return '<button type="button" class="btn pick" data-pick="' + i + '"><span class="pk-id">' + esc(r[F.id]) + (r[F.et] ? ' · placa ' + esc(r[F.et]) : ' · sem placa') + (d ? ' · já conferido' : '') + '</span><span class="pk-d">' + esc(r[F.desc]) + '</span><span class="pk-s">' + esc([r[F.conta], r[F.loc]].filter(Boolean).join(' · ')) + '</span></button>'; }).join('') + '</div>' +
+        (L.length > shown.length ? '<p class="hint">Mostrando 8. Digite mais palavras para afinar a busca.</p>' : '') +
+        '<div class="row"><button class="btn ghost" id="btnNew" type="button">Nenhum deles: registrar novo item</button><button class="btn ghost" id="btnCancel" type="button">Cancelar</button></div>';
+      box.querySelectorAll('[data-pick]').forEach(function (b) { b.onclick = function () { var r = L[+b.getAttribute('data-pick')]; $('#plate').value = r[F.et] || r[F.id]; S.cur = { kind: 'found', key: norm($('#plate').value), row: r }; renderResult(); }; });
+      $('#btnNew').onclick = function () { startWiz(/^[0-9A-Za-z]{1,12}$/.test(cur.typed) ? fmtPlate(cur.typed) : ''); };
+      $('#btnCancel').onclick = clearCur;
       return;
     }
     if (cur.kind === 'miss') {
@@ -518,11 +536,12 @@ body.closed [data-undo] { display: none; }
     if (cur.kind === 'found') {
       box.className = 'result';
       box.innerHTML =
-        '<div class="plate-line"><span class="lab">Placa</span><span class="plate">' + esc(r[F.et]) + '</span><span class="chip unit">' + esc(r[F.fil]) + '</span>' + pc + '</div>' +
+        '<div class="plate-line"><span class="lab">' + (r[F.et] ? 'Placa' : 'Código') + '</span><span class="plate">' + esc(r[F.et] || r[F.id]) + '</span>' + (r[F.et] ? '' : '<span class="chip novo">Sem placa na base</span>') + '<span class="chip unit">' + esc(r[F.fil]) + '</span>' + pc + '</div>' +
         '<div class="desc-row"><div class="desc"><span class="lab">Descrição na base</span><p>' + esc(r[F.desc]) + '</p>' + facts(r) + '</div>' +
         '<div class="acts"><button class="btn ok" id="btnOk" type="button">' + ICON_OK + 'Confere</button><button class="btn bad" id="btnBad" type="button">' + ICON_X + 'Não bate com a descrição</button></div></div>' +
         '<div class="fields"><div class="field"><label class="lab" for="sit">Situação</label><select id="sit">' + sitOptions(prev && prev.situacao ? prev.situacao : SITUACOES[0]) + '</select></div>' +
         '<div class="field"><label class="lab" for="onde">Onde está / cliente</label><input id="onde" type="text" placeholder="Ex.: sala do financeiro" value="' + esc(prev ? prev.onde : '') + '"></div></div>' +
+        (r[F.et] ? '' : '<div class="field"><label class="lab" for="placaNova">Placa que está colada no bem (se tiver)</label><input id="placaNova" type="text" autocapitalize="characters" spellcheck="false" placeholder="Ex.: 002132" value="' + esc(prev && prev.plate !== r[F.id] ? prev.plate : '') + '"></div>') +
         '<div class="field"><label class="lab" for="obs">Observações</label><textarea id="obs" rows="2" placeholder="Opcional">' + esc(prev ? prev.obs : '') + '</textarea></div>';
       $('#btnOk').onclick = function () { commitFound('ok'); };
       $('#btnBad').onclick = function () { commitFound('bad'); };
@@ -541,15 +560,22 @@ body.closed [data-undo] { display: none; }
       $('#btnCancel').onclick = clearCur;
     }
   }
+  function fold(s) { return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+  function textMatches(raw) {
+    var toks = fold(raw).split(/[^a-z0-9]+/).filter(Boolean); if (!toks.length || fold(raw).replace(/[^a-z0-9]/g, '').length < 3) return [];
+    var exact = unitRows().filter(function (r) { return fold(r[F.id]) === fold(raw).trim(); }); if (exact.length === 1) return exact;
+    return unitRows().filter(function (r) { var hay = fold(r[F.id] + ' ' + r[F.desc] + ' ' + r[F.loc] + ' ' + r[F.conta]); return toks.every(function (t) { return hay.indexOf(t) >= 0; }); });
+  }
   function search() {
     if (isClosed()) return;
     var raw = $('#plate').value, k = norm(raw);
     if (!k) { clearCur(); return; }
-    $('#plate').value = fmtPlate(raw);
+    if (!/\s/.test(raw.trim())) $('#plate').value = fmtPlate(raw);
     var m = idx[k] || [];
     if (!m.length) {
       var nv = S.novos.filter(function (x) { return x.plate && norm(x.plate) === k; })[0];
-      S.cur = nv ? { kind: 'novo', key: k, novo: nv } : { kind: 'miss', key: k, typed: fmtPlate(raw) };
+      if (nv) S.cur = { kind: 'novo', key: k, novo: nv };
+      else { var tm = textMatches(raw); if (tm.length === 1) { $('#plate').value = tm[0][F.et] || tm[0][F.id]; S.cur = { kind: 'found', key: norm($('#plate').value), row: tm[0] }; renderResult(); return; } S.cur = tm.length ? { kind: 'pick', key: k, typed: raw.trim(), list: tm } : { kind: 'miss', key: k, typed: fmtPlate(raw) }; }
     } else {
       var mine = m.filter(function (r) { return r[F.fil] === S.unit; })[0];
       S.cur = { kind: mine ? 'found' : 'other', key: k, row: mine || m[0] };
@@ -562,10 +588,11 @@ body.closed [data-undo] { display: none; }
     if (isClosed()) return;
     var cur = S.cur; if (!cur || cur.kind !== 'found') return;
     var r = cur.row, sit = $('#sit') ? $('#sit').value : SITUACOES[0], st = stamp();
-    S.results[r[F.id]] = { id: r[F.id], plate: r[F.et], desc: r[F.desc], emp: r[F.emp], fil: r[F.fil], conta: r[F.conta], status: status,
+    var plt = r[F.et] || ($('#placaNova') && $('#placaNova').value.trim() ? fmtPlate($('#placaNova').value) : r[F.id]);
+    S.results[r[F.id]] = { id: r[F.id], plate: plt, desc: r[F.desc], emp: r[F.emp], fil: r[F.fil], conta: r[F.conta], status: status,
       situacao: status === 'ok' ? sit : '', onde: $('#onde') ? $('#onde').value.trim() : '', obs: $('#obs') ? $('#obs').value.trim() : '', time: st.time, date: st.date, ts: st.ts, por: S.name, unit: S.unit };
     track(resEvent(S.results[r[F.id]]));
-    finish(status === 'ok' ? 'Confere: ' + r[F.et] : 'Divergência registrada: ' + r[F.et]);
+    finish(status === 'ok' ? 'Confere: ' + plt : 'Divergência registrada: ' + plt);
   }
   function commitOther(status) {
     if (isClosed()) return;
@@ -639,8 +666,8 @@ body.closed [data-undo] { display: none; }
     $('#filters').innerHTML = FILTERS.map(function (f) { return '<button type="button" data-f="' + f[0] + '" aria-pressed="' + (S.filter === f[0]) + '">' + f[1] + '</button>'; }).join('');
     var html = '', f = S.filter;
     if (f === 'pend') {
-      var items = unitRows().filter(function (r) { return r[F.et] && !S.results[r[F.id]]; });
-      html = items.slice(0, 300).map(function (r) { return '<li><span class="pl">' + esc(r[F.et]) + '</span><span class="chip pend">Pendente</span><span class="ds">' + esc(r[F.desc]) + '</span></li>'; }).join('');
+      var items = unitRows().filter(function (r) { return !S.results[r[F.id]]; });
+      html = items.slice(0, 300).map(function (r) { return '<li><span class="pl">' + (r[F.et] ? esc(r[F.et]) : esc(r[F.id])) + '</span><span class="chip pend">' + (r[F.et] ? 'Pendente' : 'Pendente · sem placa') + '</span><span class="ds">' + esc(r[F.desc]) + '</span></li>'; }).join('');
     } else {
       var all = [];
       Object.keys(S.results).forEach(function (k) { var r = S.results[k]; all.push({ t: 'r', k: k, r: r, ts: r.ts }); });
