@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conferência de Inventário</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout: ferramenta de bancada. Coluna principal (busca, resultado, cadastro passo a passo) + coluna lateral (conferidos). Verde = confere, âmbar = atenção, vermelho = fora da base. */
+:root {
+  --bg: #eef1f4; --surface: #ffffff; --surface2: #f6f8fa; --ink: #16202b; --muted: #5a6776; --line: #d9e0e7;
+  --accent: #1f5fbf; --accent-ink: #ffffff; --ok: #17794a; --ok-bg: #e0f3e8; --bad: #a4510a; --bad-bg: #fbe9d4;
+  --miss: #b0261c; --miss-bg: #fbe4e1; --focus: #1f5fbf;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11171d; --surface: #1a232c; --surface2: #202b36; --ink: #e8eef4; --muted: #9aa8b6; --line: #2d3a47;
+    --accent: #6ea4f4; --accent-ink: #0b1622; --ok: #5fd39a; --ok-bg: #173a2a; --bad: #f0a35c; --bad-bg: #402a12;
+    --miss: #f08a80; --miss-bg: #432019; --focus: #8bb8ff; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11171d; --surface: #1a232c; --surface2: #202b36; --ink: #e8eef4; --muted: #9aa8b6; --line: #2d3a47;
+  --accent: #6ea4f4; --accent-ink: #0b1622; --ok: #5fd39a; --ok-bg: #173a2a; --bad: #f0a35c; --bad-bg: #402a12;
+  --miss: #f08a80; --miss-bg: #432019; --focus: #8bb8ff; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.45; }
+.wrap { max-width: 1120px; margin: 0 auto; padding-block: 12px 24px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 12px; }
+h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.01em; text-wrap: balance; }
+h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.lab { font-size: 12px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
+.top p { margin: 0; color: var(--muted); font-size: 14px; }
+#who b { color: var(--ink); font-weight: 700; }
+.seg { display: flex; gap: 6px; }
+.seg button { flex: 1; border: 1px solid var(--line); background: var(--surface2); border-radius: 10px; padding: 8px; font-weight: 600; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.gate input[type="password"], .gate input[type="text"] { font-size: 18px; }
+#who button { border: 0; background: none; color: var(--accent); font-weight: 600; cursor: pointer; padding: 0 4px; font-size: inherit; text-decoration: underline; }
+
+.stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 7px 12px; min-width: 0; }
+.stat b { display: block; font-size: 22px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.stat span { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.stat.ok b { color: var(--ok); } .stat.bad b { color: var(--bad); } .stat.miss b { color: var(--miss); }
+.bar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; display: flex; }
+.bar i { display: block; height: 100%; }
+.bar .b-ok { background: var(--ok); } .bar .b-bad { background: var(--bad); }
+
+.cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+.search { display: flex; gap: 10px; flex-wrap: wrap; }
+.search input { flex: 1 1 220px; min-width: 0; font-family: var(--font-mono); font-size: 26px; font-weight: 600; letter-spacing: .02em; padding: 9px 14px; border-radius: 12px; border: 2px solid var(--line); background: var(--surface2); }
+.search input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+.hint { margin: 0; font-size: 13px; color: var(--muted); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 12px; border: 2px solid transparent; padding: 12px 18px; font-weight: 700; font-size: 16px; cursor: pointer; line-height: 1.2; }
+.btn svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); }
+.btn.ok { background: var(--ok); color: #fff; }
+:root[data-theme="dark"] .btn.ok { color: #08210f; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .btn.ok { color: #08210f; } }
+.btn.bad { background: var(--bad-bg); color: var(--bad); border-color: var(--bad); }
+.btn.miss { background: var(--miss-bg); color: var(--miss); border-color: var(--miss); }
+.btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); font-weight: 600; font-size: 14px; padding: 8px 12px; }
+.btn.add { background: var(--surface2); color: var(--ink); border: 2px dashed var(--muted); font-size: 15px; }
+.btn.small { font-size: 13px; padding: 6px 10px; border-radius: 9px; }
+.btn:hover { filter: brightness(1.06); }
+.btn:active { transform: translateY(1px); }
+
+.result { border-radius: 14px; border: 2px solid var(--line); padding: 14px; display: flex; flex-direction: column; gap: 10px; background: var(--surface2); }
+.result.idle { border-style: dashed; color: var(--muted); }
+.result.miss { border-color: var(--miss); background: var(--miss-bg); }
+.result.other { border-color: var(--bad); background: var(--bad-bg); }
+.plate-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.plate { font-family: var(--font-mono); font-size: 28px; font-weight: 600; letter-spacing: .03em; }
+.desc-row { display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch; }
+.desc { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.result > .desc { flex: 0 0 auto; }
+.qrow { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.qrow .q { flex: 1 1 200px; font-weight: 700; font-size: 17px; }
+.qrow .btn { padding: 10px 14px; font-size: 15px; }
+.msg:empty { display: none; }
+.desc p { margin: 0; font-size: 20px; line-height: 1.3; font-weight: 600; overflow-wrap: anywhere; text-wrap: pretty; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 4px 14px; margin: 0; }
+.facts div { min-width: 0; }
+.facts dt { font-size: 11.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.facts dd { margin: 0; font-size: 13.5px; overflow-wrap: anywhere; }
+.acts { flex: 0 1 270px; display: flex; flex-direction: column; gap: 10px; justify-content: center; }
+.acts .btn { width: 100%; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.field input, .field select, .field textarea { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 9px 12px; min-width: 0; width: 100%; }
+.field textarea { resize: vertical; min-height: 44px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; padding: 3px 10px; border-radius: 99px; white-space: nowrap; }
+.chip.ok { background: var(--ok-bg); color: var(--ok); }
+.chip.bad, .chip.transf, .chip.erro { background: var(--bad-bg); color: var(--bad); }
+.chip.miss, .chip.novo { background: var(--miss-bg); color: var(--miss); }
+.chip.pend, .chip.unit { background: var(--surface); color: var(--muted); border: 1px solid var(--line); }
+.warn { font-size: 14px; background: var(--bad-bg); color: var(--bad); border: 1px solid var(--bad); border-radius: 10px; padding: 9px 12px; font-weight: 600; }
+.warn.soft { border-color: transparent; }
+.msg { font-size: 13px; color: var(--miss); font-weight: 600; min-height: 1em; }
+
+.wiz { display: flex; flex-direction: column; gap: 12px; }
+.dots { display: flex; gap: 6px; }
+.dots i { height: 6px; flex: 1; border-radius: 99px; background: var(--line); }
+.dots i.on { background: var(--accent); }
+.wiz h3 { margin: 0; font-size: 24px; line-height: 1.2; text-wrap: balance; }
+.wiz .big { font-size: 20px; padding: 12px 14px; border: 2px solid var(--line); border-radius: 12px; background: var(--surface); width: 100%; }
+.wiz .big:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+.choices { display: flex; flex-wrap: wrap; gap: 10px; }
+.choices button { border: 2px solid var(--line); background: var(--surface); border-radius: 12px; padding: 12px 16px; font-weight: 600; font-size: 16px; cursor: pointer; }
+.choices button.sel { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+.sum { display: grid; gap: 4px; font-size: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.sum span { color: var(--muted); }
+
+.filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.filters button { border: 1px solid var(--line); background: var(--surface2); border-radius: 99px; padding: 4px 11px; font-size: 13px; font-weight: 600; cursor: pointer; color: var(--muted); }
+.filters button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 560px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; }
+.log li { padding: 10px 12px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; }
+.log li:last-child { border-bottom: 0; }
+.log .pl { font-family: var(--font-mono); font-weight: 600; }
+.log .tm { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; font-family: var(--font-body); font-weight: 500; }
+.log .ds { grid-column: 1 / -1; font-size: 14px; overflow-wrap: anywhere; }
+.log .sm { grid-column: 1 / -1; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.log .ob { grid-column: 1 / -1; font-size: 13px; color: var(--bad); overflow-wrap: anywhere; }
+.log .ac { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
+.empty { padding: 18px 12px; text-align: center; color: var(--muted); font-size: 14px; display: block !important; }
+
+.gate { position: fixed; inset: 0; z-index: 50; background: color-mix(in srgb, var(--bg) 92%, transparent); display: grid; place-items: center; padding: 16px; }
+.gate form { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 24px; width: min(460px, 100%); display: flex; flex-direction: column; gap: 14px; box-shadow: 0 12px 40px rgba(0,0,0,.18); }
+.gate h2 { font-size: 20px; letter-spacing: 0; text-transform: none; color: var(--ink); }
+.gate input, .gate select { font-size: 18px; padding: 11px 14px; border-radius: 12px; border: 2px solid var(--line); background: var(--surface2); width: 100%; }
+.gate input:focus, .gate select:focus { border-color: var(--accent); outline: none; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--surface); padding: 10px 18px; border-radius: 99px; font-weight: 600; font-size: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.25); max-width: calc(100% - 32px); z-index: 60; }
+@media (max-width: 960px) { .cols { grid-template-columns: minmax(0, 1fr); } .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .search input { font-size: 24px; } .desc p { font-size: 19px; } .plate { font-size: 24px; } .wiz h3 { font-size: 21px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+<style>body{margin:0}</style>
+</head>
+<body>
+<script>window.__CONF={"url":"https://hflumcroobqohvkudyyp.supabase.co","key":"sb_publishable_vv5gU2w-V47myuMFBLc2FQ__KsMukOd"};</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+
+
+<div class="wrap">
+  <div class="top">
+    <h1>Conferência de inventário</h1>
+    <p><span id="who"></span><span id="net"></span><span id="baseInfo">Carregando a base…</span></p>
+  </div>
+
+  <div class="stats" id="stats"></div>
+  <div class="bar" id="bar" aria-hidden="true"></div>
+
+  <div class="cols">
+    <div class="stack">
+      <section class="card" aria-labelledby="h-placa">
+        <h2 id="h-placa">Número da placa do patrimônio</h2>
+        <form class="search" id="form" autocomplete="off">
+          <input id="plate" type="text" inputmode="text" enterkeyhint="search" autocapitalize="characters" spellcheck="false" aria-label="Número da placa" placeholder="Digite ou bipe a placa">
+          <button class="btn primary" type="submit">Buscar</button>
+        </form>
+        <div class="row">
+          <button class="btn add" id="btnNoPlate" type="button">+ Incluir novo produto sem placa</button>
+        </div>
+        <p class="hint">Enter busca a placa. Com a descrição na tela, Enter de novo confirma que confere. Esc limpa.</p>
+        <div id="result" class="result idle" aria-live="polite"></div>
+      </section>
+    </div>
+
+    <section class="card" aria-labelledby="h-log">
+      <h2 id="h-log">Conferidos</h2>
+      <div class="filters" id="filters" role="group" aria-label="Filtrar lista"></div>
+      <ul class="log" id="log"></ul>
+      <div class="row">
+        <button class="btn ghost" id="btnCopy" type="button">Copiar conferência</button>
+        <button class="btn ghost" id="btnCopyNew" type="button">Copiar itens novos</button>
+      </div>
+      <div class="row">
+        <button class="btn ghost" id="btnClear" type="button">Zerar conferência</button>
+        <button class="btn ghost" id="btnTheme" type="button">Tema claro/escuro</button>
+      </div>
+      <p class="hint" id="copyMsg">O resultado copiado cola direto na planilha, nas colunas da conferência. Os dados ficam salvos neste navegador.</p>
+    </section>
+  </div>
+</div>
+<div class="toast" id="toast" hidden role="status"></div>
+<div class="gate" id="gate" hidden role="dialog" aria-modal="true" aria-labelledby="gateT">
+  <form id="gateForm" autocomplete="off">
+    <h2 id="gateT">Antes de começar</h2>
+    <div class="field"><label class="lab" for="gateName">Quem está conferindo?</label><input id="gateName" type="text" placeholder="Seu nome" maxlength="60"></div>
+    <div class="field"><label class="lab" for="gateUnit">Em qual unidade você está?</label><select id="gateUnit"></select></div>
+    <p class="hint" id="gateMsg"></p>
+    <button class="btn primary" type="submit">Começar conferência</button>
+  </form>
+</div>
+
+<div class="gate" id="auth" hidden role="dialog" aria-modal="true" aria-labelledby="authT">
+  <form id="authForm">
+    <h2 id="authT">Conferência de inventário</h2>
+    <div class="seg"><button type="button" id="tabIn" aria-pressed="true">Entrar</button><button type="button" id="tabUp" aria-pressed="false">Criar acesso</button></div>
+    <div class="field" id="fNome" hidden><label class="lab" for="aNome">Seu nome</label><input id="aNome" type="text" autocomplete="name" maxlength="80"></div>
+    <div class="field"><label class="lab" for="aUser">Usuário da Cindapa</label><input id="aUser" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="40" placeholder="O mesmo usuário que você usa na Cindapa"></div>
+    <div class="field"><label class="lab" for="aPass">Senha</label><input id="aPass" type="password" autocomplete="current-password" maxlength="72"></div>
+    <div class="field" id="fPass2" hidden><label class="lab" for="aPass2">Confirme a senha</label><input id="aPass2" type="password" autocomplete="new-password" maxlength="72"></div>
+    <p class="hint" id="aMsg" style="color:var(--miss);font-weight:600"></p>
+    <button class="btn primary" type="submit" id="aGo">Entrar</button>
+    <p class="hint">No primeiro acesso, use <b>Criar acesso</b> com o seu usuário da Cindapa. Depois o administrador precisa liberar o seu acesso.</p>
+  </form>
+</div>
+<div class="gate" id="wait" hidden role="dialog" aria-modal="true" aria-labelledby="waitT">
+  <form id="waitForm" onsubmit="return false">
+    <h2 id="waitT">Aguardando liberação</h2>
+    <p id="waitP" class="hint"></p>
+    <button class="btn primary" type="button" id="waitCheck">Verificar agora</button>
+    <button class="btn ghost" type="button" id="waitOut">Sair</button>
+  </form>
+</div>
+
+<script>
+(function () {
+  var $ = function (s) { return document.querySelector(s); };
+  var LS ='conf-inventario-v2';
+  var F = { id: 0, emp: 1, fil: 2, conta: 3, desc: 4, et: 5, loc: 6, vinc: 7, aten: 8, patr: 9, forn: 10, data: 11, aba: 12 };
+  var SITUACOES = ['Localizado / em uso', 'Com cliente (comodato ativo)', 'Vendido', 'Sucateado / descartado', 'Devolvido ao fornecedor', 'Transferido (outra filial/empresa)', 'Não localizado', 'Já baixado anteriormente'];
+  var TRANSF = 'Transferido (outra filial/empresa)';
+  var TIPOS = ['Veículos', 'Armas', 'Comodato (material para locação)', 'Informática', 'Móveis e estrutura', 'Outro'];
+  var EMPRESAS = ['Cindapa do Sul', 'Cindapa do Brasil', 'FDS', 'Keeper', 'Não sei'];
+  var LABEL = { ok: 'Confere', bad: 'Não bate', transf: 'Outra unidade', erro: 'Erro informado', novo: 'Novo item' };
+  var LABEL_LONG = { ok: 'Confere', bad: 'Não bate com a descrição', transf: 'Encontrado em outra unidade', erro: 'Erro informado' };
+  var S = { name: '', unit: '', results: {}, novos: [], cur: null, wiz: null, filter: 'all' };
+  var ROWS = [], idx = {}, unitList = [];
+
+  /* ---------- envio ao painel do administrador (só se houver conexão configurada) ---------- */
+  var CF = window.__CONF || {}, sb = null, ONLINE = !!CF.url && !window.__BASE;
+  var SES = (function () { try { var s = localStorage.getItem('conf-sessao'); if (!s) { s = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); localStorage.setItem('conf-sessao', s); } return s; } catch (e) { return 'x' + Date.now().toString(36); } })();
+  var QK = 'conf-fila-v1', queue = [], flushing = false;
+  try { queue = JSON.parse(localStorage.getItem(QK) || '[]'); } catch (e) { queue = []; }
+  var EVK = ['sessao', 'conferente', 'unidade', 'tipo', 'chave', 'item_id', 'placa', 'descricao', 'situacao', 'onde', 'obs', 'origem', 'extra', 'criado_cliente'];
+  function saveQ() { try { localStorage.setItem(QK, JSON.stringify(queue)); } catch (e) {} }
+  function setNet(ok) {
+    var el = $('#net'); if (!el) return;
+    if (!CF.url) { el.textContent = ''; return; }
+    el.innerHTML = queue.length ? '<span style="color:var(--bad)">Sem conexão · ' + queue.length + ' a enviar</span> · ' : '<span style="color:var(--ok)">Ao vivo</span> · ';
+  }
+  function track(ev) {
+    if (!sb) return;
+    ev.sessao = SES; ev.conferente = S.name; ev.unidade = S.unit; ev.criado_cliente = new Date().toISOString();
+    var o = {}; EVK.forEach(function (k) { o[k] = ev[k] == null ? null : ev[k]; }); queue.push(o); saveQ(); setNet(); flush();
+  }
+  function flush() {
+    if (flushing || !queue.length || !sb) return;
+    flushing = true; var batch = queue.slice(0, 25);
+    sb.from('conferencia_eventos').insert(batch)
+      .then(function (r) { if (r.error) throw r.error; queue.splice(0, batch.length); saveQ(); flushing = false; setNet(); if (queue.length) flush(); })
+      .catch(function () { flushing = false; setNet(); });
+  }
+  setInterval(flush, 15000); window.addEventListener('online', flush);
+  function resEvent(r, extra) { return { tipo: r.status, chave: r.id, item_id: r.id, placa: r.plate, descricao: r.desc, situacao: r.situacao, onde: r.onde, obs: r.obs, origem: r.fil, extra: extra || { conta: r.conta, empresa: r.emp } }; }
+  function novoEvent(n) { return { tipo: 'novo', chave: n.ref, placa: n.plate, descricao: n.desc, onde: n.onde, obs: n.obs, origem: n.fil, extra: { tipo: n.tipo, empresa: n.emp, nf: n.nf } }; }
+
+  function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+  function norm(p) { p = String(p == null ? '' : p).replace(/\s+/g, '').toUpperCase(); return /^\d+$/.test(p) ? p.replace(/^0+(?=\d)/, '') : p; }
+  /* placa numérica sempre com 6 dígitos: 2132 vira 002132 */
+  function fmtPlate(p) { p = String(p == null ? '' : p).replace(/\s+/g, '').toUpperCase(); return /^\d+$/.test(p) && p.length < 6 ? p.padStart(6, '0') : p; }
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function stamp() { var d = new Date(); return { time: pad(d.getHours()) + ':' + pad(d.getMinutes()), date: pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear(), ts: Date.now() }; }
+  function save() { try { localStorage.setItem(LS, JSON.stringify({ name: S.name, unit: S.unit, results: S.results, novos: S.novos })); } catch (e) {} }
+  function loadSaved() { try { var v = JSON.parse(localStorage.getItem(LS) || 'null'); if (v) { S.name = v.name || ''; S.unit = v.unit || ''; S.results = v.results || {}; S.novos = v.novos || []; } } catch (e) {} }
+  var toastT;
+  function toast(msg) { var t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(function () { t.hidden = true; }, 2400); }
+  var ICON_OK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg>';
+  var ICON_X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+
+  /* ---------- base ---------- */
+  function setBase(data) {
+    ROWS = data.rows; idx = {}; var cnt = {};
+    ROWS.forEach(function (r) {
+      cnt[r[F.fil]] = (cnt[r[F.fil]] || 0) + 1;
+      if (r[F.et]) r[F.et] = fmtPlate(r[F.et]);
+      var k = norm(r[F.et]); if (k) (idx[k] = idx[k] || []).push(r);
+    });
+    unitList = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; }).map(function (u) { return { name: u, n: cnt[u] }; });
+    $('#gateUnit').innerHTML = '<option value="">Escolha a unidade</option>' + unitList.map(function (u) { return '<option value="' + esc(u.name) + '">' + esc(u.name) + ' · ' + u.n + ' bens</option>'; }).join('');
+    $('#baseInfo').textContent = ROWS.length + ' bens na base';
+    start();
+  }
+  /* ---------- modo online: login, liberação pelo administrador e base guardada no Supabase ---------- */
+  function userSlug(v) { return String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, '.').replace(/[^a-z0-9._-]/g, ''); }
+  var authMode = 'in', waitT = null;
+  function setAuthMode(m) {
+    authMode = m; $('#fNome').hidden = m === 'in'; $('#fPass2').hidden = m === 'in'; $('#aPass2').value = ''; $('#aGo').textContent = m === 'in' ? 'Entrar' : 'Criar acesso';
+    $('#tabIn').setAttribute('aria-pressed', m === 'in'); $('#tabUp').setAttribute('aria-pressed', m === 'up'); $('#aMsg').textContent = '';
+    $('#aPass').setAttribute('autocomplete', m === 'in' ? 'current-password' : 'new-password');
+  }
+  function showAuth() { $('#auth').hidden = false; setTimeout(function () { $('#aUser').focus(); }, 0); }
+  async function startOnline() {
+    if (!window.supabase) { $('#baseInfo').textContent = 'Não consegui carregar a conexão'; $('#result').textContent = 'Não consegui carregar a conexão. Verifique a internet e atualize a página.'; return; }
+    sb = window.supabase.createClient(CF.url, CF.key);
+    var s = await sb.auth.getSession();
+    if (s.data && s.data.session) afterLogin(); else showAuth();
+  }
+  async function afterLogin() {
+    var ses = (await sb.auth.getSession()).data.session; if (!ses) { showAuth(); return; }
+    var uid = ses.user.id; LS = 'conf-inventario-v2:' + uid; loadSaved();
+    var adm = await sb.from('conf_admins').select('user_id').eq('user_id', uid);
+    var isAdm = !!(adm.data && adm.data.length);
+    var pr = await sb.from('conf_usuarios').select('*').eq('id', uid), prof = pr.data && pr.data[0];
+    var meta = ses.user.user_metadata || {}, usu = String(ses.user.email || '').split('@')[0];
+    if (!prof) { await sb.from('conf_usuarios').insert({ id: uid, usuario: usu, nome: meta.nome || usu, status: 'pendente' }); prof = { status: 'pendente', nome: meta.nome || usu }; }
+    S.name = prof.nome; save(); renderWho();
+    if (isAdm || prof.status === 'aprovado') { $('#wait').hidden = true; clearInterval(waitT); loadFromDb(); return; }
+    var bloq = prof.status === 'recusado' || prof.status === 'bloqueado';
+    $('#waitT').textContent = bloq ? 'Acesso não liberado' : 'Aguardando liberação';
+    $('#waitP').textContent = bloq ? 'O administrador não liberou este acesso. Fale com ele se precisar.' : 'Olá, ' + prof.nome + '. Seu pedido foi enviado. Assim que o administrador liberar, esta tela abre sozinha.';
+    $('#wait').hidden = false; clearInterval(waitT); if (!bloq) waitT = setInterval(afterLogin, 8000);
+  }
+  async function loadFromDb() {
+    $('#baseInfo').textContent = 'Carregando a base…'; var rows = [], from = 0, step = 1000;
+    try {
+      for (;;) {
+        var r = await sb.from('conf_bens').select('*').order('id').range(from, from + step - 1);
+        if (r.error) throw r.error;
+        r.data.forEach(function (b) { rows.push([b.id, b.emp, b.fil, b.conta, b.descr, b.et, b.loc, b.vinc, b.aten, b.patr, b.forn, b.dt, b.aba]); });
+        $('#baseInfo').textContent = 'Carregando a base… ' + rows.length;
+        if (r.data.length < step) break; from += step;
+      }
+    } catch (e) { $('#baseInfo').textContent = 'Não consegui carregar a base'; $('#result').textContent = 'Não consegui carregar a base de dados. Atualize a página.'; return; }
+    if (!rows.length) { $('#baseInfo').textContent = 'Base vazia'; $('#result').textContent = 'A base ainda não foi carregada pelo administrador.'; return; }
+    setBase({ rows: rows });
+  }
+  $('#tabIn').onclick = function () { setAuthMode('in'); }; $('#tabUp').onclick = function () { setAuthMode('up'); };
+  $('#authForm').addEventListener('submit', async function (e) {
+    e.preventDefault(); var msg = $('#aMsg'), u = userSlug($('#aUser').value), p = $('#aPass').value; msg.textContent = '';
+    if (u.length < 3) { msg.textContent = 'O usuário precisa ter pelo menos 3 letras ou números.'; return; }
+    if (p.length < 6) { msg.textContent = 'A senha precisa ter pelo menos 6 caracteres.'; return; }
+    $('#aGo').disabled = true;
+    try {
+      if (authMode === 'up') {
+        var nome = $('#aNome').value.replace(/\s+/g, ' ').trim();
+        if (nome.length < 2) { msg.textContent = 'Digite seu nome.'; return; }
+        if ($('#aPass2').value !== p) { msg.textContent = 'As senhas não são iguais. Digite a mesma senha nos dois campos.'; $('#aPass2').focus(); return; }
+        var r = await sb.auth.signUp({ email: u + '@conferencia.app', password: p, options: { data: { nome: nome } } });
+        if (r.error) { msg.textContent = /registered|already/i.test(r.error.message) ? 'Esse usuário já existe. Use a aba Entrar.' : 'Não consegui criar o acesso. ' + r.error.message; return; }
+        if (!r.data.session) { msg.textContent = 'Acesso criado, mas ele precisa de confirmação. Avise o administrador.'; return; }
+        await sb.from('conf_usuarios').insert({ id: r.data.user.id, usuario: u, nome: nome, status: 'pendente' });
+      } else {
+        var s = await sb.auth.signInWithPassword({ email: u + '@conferencia.app', password: p });
+        if (s.error) { msg.textContent = 'Usuário ou senha incorretos.'; return; }
+      }
+      $('#auth').hidden = true; $('#aPass').value = ''; afterLogin();
+    } finally { $('#aGo').disabled = false; }
+  });
+  $('#waitCheck').onclick = function () { afterLogin(); };
+  $('#waitOut').onclick = signOut;
+  function signOut() { if (sb) sb.auth.signOut().then(function () { location.reload(); }); }
+
+  function loadBase() {
+    if (window.__BASE) { setBase(window.__BASE); return; }
+    if (CF.url) { startOnline(); return; }
+    fetch('conferencia-base.json').then(function (r) { return r.json(); }).then(setBase).catch(function () {
+      $('#baseInfo').textContent = 'Não consegui carregar a base';
+      $('#result').innerHTML = 'Não consegui carregar a base de dados. Atualize a página.';
+    });
+  }
+  function unitRows() { return ROWS.filter(function (r) { return r[F.fil] === S.unit; }); }
+
+  /* ---------- números ---------- */
+  function counts() {
+    var c = { ok: 0, bad: 0, other: 0 }, k, r;
+    for (k in S.results) { r = S.results[k]; if (r.status === 'ok') c.ok++; else if (r.status === 'bad') c.bad++; else c.other++; }
+    var plated = 0, done = 0;
+    unitRows().forEach(function (x) { if (x[F.et]) { plated++; if (S.results[x[F.id]]) done++; } });
+    return { ok: c.ok, bad: c.bad, other: c.other, novos: S.novos.length, plated: plated, pend: Math.max(0, plated - done) };
+  }
+  function renderStats() {
+    var c = counts();
+    $('#stats').innerHTML =
+      '<div class="stat"><b>' + c.plated + '</b><span>Com placa na unidade</span></div>' +
+      '<div class="stat ok"><b>' + c.ok + '</b><span>Conferem</span></div>' +
+      '<div class="stat bad"><b>' + c.bad + '</b><span>Não batem</span></div>' +
+      '<div class="stat bad"><b>' + c.other + '</b><span>Outra unidade</span></div>' +
+      '<div class="stat miss"><b>' + c.novos + '</b><span>Itens novos</span></div>' +
+      '<div class="stat"><b>' + c.pend + '</b><span>Faltam conferir</span></div>';
+    var t = Math.max(1, c.plated);
+    $('#bar').innerHTML = '<i class="b-ok" style="width:' + (c.ok / t * 100) + '%"></i><i class="b-bad" style="width:' + ((c.bad + c.other) / t * 100) + '%"></i>';
+  }
+  function renderWho() {
+    $('#who').innerHTML = S.name ? 'Conferente: <b>' + esc(S.name) + '</b> · Unidade: <b>' + esc(S.unit) + '</b> <button type="button" id="btnWho">trocar unidade</button>' + (sb ? ' <button type="button" id="btnOutX">sair</button>' : '') + ' · ' : '';
+    var b = $('#btnWho'); if (b) b.onclick = openGate; var o = $('#btnOutX'); if (o) o.onclick = signOut;
+  }
+
+  /* ---------- tela de resultado ---------- */
+  function sitOptions(sel) { return SITUACOES.map(function (s) { return '<option' + (s === sel ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join(''); }
+  function facts(r) {
+    var items = [['Unidade', r[F.fil]], ['Empresa', r[F.emp]], ['Conta', r[F.conta]], ['Local anotado', r[F.loc]], ['Adquirido em', r[F.data]], ['ID', r[F.id]]].filter(function (x) { return x[1]; });
+    return '<dl class="facts">' + items.map(function (x) { return '<div><dt>' + x[0] + '</dt><dd>' + esc(x[1]) + '</dd></div>'; }).join('') + '</dl>' + (r[F.aten] ? '<div class="warn soft">' + esc(r[F.aten]) + '</div>' : '');
+  }
+  function renderResult() {
+    var box = $('#result'), cur = S.cur;
+    if (S.wiz) { renderWiz(); return; }
+    if (!cur) { box.className = 'result idle'; box.innerHTML = ROWS.length ? 'Digite a placa e aperte Enter. A descrição da base aparece aqui.' : 'Carregando a base…'; return; }
+    if (cur.kind === 'novo') {
+      var n = cur.novo, fx = [['Tipo', n.tipo], ['Empresa', n.emp], ['Unidade', n.fil], ['Onde está', n.onde], ['NF / compra', n.nf]].filter(function (x) { return x[1]; });
+      box.className = 'result';
+      box.innerHTML =
+        '<div class="plate-line"><span class="lab">Placa</span><span class="plate">' + esc(n.plate) + '</span><span class="chip novo">Item novo cadastrado</span></div>' +
+        '<div class="desc"><span class="lab">Descrição cadastrada</span><p>' + esc(n.desc) + '</p>' +
+        '<dl class="facts">' + fx.map(function (x) { return '<div><dt>' + x[0] + '</dt><dd>' + esc(x[1]) + '</dd></div>'; }).join('') + '</dl>' +
+        (n.obs ? '<div class="warn soft">' + esc(n.obs) + '</div>' : '') +
+        '<span class="hint">Cadastrado por ' + esc(n.por) + ' em ' + esc(n.date) + ' às ' + esc(n.time) + '. Este item não está na base original.</span></div>' +
+        '<div class="row"><button class="btn primary" id="btnClose" type="button">Ok</button><button class="btn ghost" id="btnUndoNew" type="button">Desfazer cadastro</button></div>';
+      $('#btnClose').onclick = clearCur;
+      $('#btnUndoNew').onclick = function () { var i = S.novos.indexOf(n); if (i >= 0) { S.novos.splice(i, 1); track({ tipo: 'desfeito', chave: n.ref }); } save(); toast('Cadastro desfeito'); clearCur(); renderAll(); };
+      return;
+    }
+    if (cur.kind === 'miss') {
+      box.className = 'result miss';
+      box.innerHTML =
+        '<div class="plate-line"><span class="lab">Placa</span><span class="plate">' + esc(cur.typed) + '</span></div>' +
+        '<div class="desc"><p>Esta placa não está na base.</p><span class="hint" style="color:inherit">Se o bem existe mas não está na lista, cadastre como item novo.</span></div>' +
+        '<div class="row"><button class="btn primary" id="btnNew" type="button">Registrar novo item</button><button class="btn ghost" id="btnCancel" type="button">Cancelar</button></div>';
+      $('#btnNew').onclick = function () { startWiz(cur.typed); };
+      $('#btnCancel').onclick = clearCur;
+      return;
+    }
+    var r = cur.row, prev = S.results[r[F.id]];
+    var pc = prev ? '<span class="chip ' + prev.status + '">Já conferido: ' + LABEL[prev.status] + ' às ' + esc(prev.time) + '</span>' : '';
+    if (cur.kind === 'found') {
+      box.className = 'result';
+      box.innerHTML =
+        '<div class="plate-line"><span class="lab">Placa</span><span class="plate">' + esc(r[F.et]) + '</span><span class="chip unit">' + esc(r[F.fil]) + '</span>' + pc + '</div>' +
+        '<div class="desc-row"><div class="desc"><span class="lab">Descrição na base</span><p>' + esc(r[F.desc]) + '</p>' + facts(r) + '</div>' +
+        '<div class="acts"><button class="btn ok" id="btnOk" type="button">' + ICON_OK + 'Confere</button><button class="btn bad" id="btnBad" type="button">' + ICON_X + 'Não bate com a descrição</button></div></div>' +
+        '<div class="fields"><div class="field"><label class="lab" for="sit">Situação</label><select id="sit">' + sitOptions(prev && prev.situacao ? prev.situacao : SITUACOES[0]) + '</select></div>' +
+        '<div class="field"><label class="lab" for="onde">Onde está / cliente</label><input id="onde" type="text" placeholder="Ex.: sala do financeiro" value="' + esc(prev ? prev.onde : '') + '"></div></div>' +
+        '<div class="field"><label class="lab" for="obs">Observações</label><textarea id="obs" rows="2" placeholder="Opcional">' + esc(prev ? prev.obs : '') + '</textarea></div>';
+      $('#btnOk').onclick = function () { commitFound('ok'); };
+      $('#btnBad').onclick = function () { commitFound('bad'); };
+    } else {
+      box.className = 'result other';
+      box.innerHTML =
+        '<div class="warn">Essa placa já está cadastrada em outra unidade: ' + esc(r[F.fil]) + '.</div>' +
+        '<div class="plate-line"><span class="lab">Placa</span><span class="plate">' + esc(r[F.et]) + '</span>' + pc + '</div>' +
+        '<div class="desc"><span class="lab">Descrição na base</span><p>' + esc(r[F.desc]) + '</p>' + facts(r) + '</div>' +
+        '<div class="qrow"><span class="q">Este bem está em ' + esc(S.unit) + '?</span><button class="btn ok" id="btnHere" type="button">' + ICON_OK + 'Sim, está aqui</button><button class="btn bad" id="btnErr" type="button">' + ICON_X + 'Informar erro</button><button class="btn ghost" id="btnCancel" type="button">Cancelar</button></div>' +
+        '<div class="fields"><div class="field"><label class="lab" for="onde">Onde está (opcional)</label><input id="onde" type="text" placeholder="Ex.: sala do financeiro" value="' + esc(prev ? prev.onde.replace(S.unit, '').replace(/^ ?[–-] ?/, '') : '') + '"></div>' +
+        '<div class="field"><label class="lab" for="obs">Observações (se for erro, explique)</label><textarea id="obs" rows="1">' + esc(prev ? prev.obs : '') + '</textarea></div></div>' +
+        '<div class="msg" id="msg"></div>';
+      $('#btnHere').onclick = function () { commitOther('transf'); };
+      $('#btnErr').onclick = function () { commitOther('erro'); };
+      $('#btnCancel').onclick = clearCur;
+    }
+  }
+  function search() {
+    var raw = $('#plate').value, k = norm(raw);
+    if (!k) { clearCur(); return; }
+    $('#plate').value = fmtPlate(raw);
+    var m = idx[k] || [];
+    if (!m.length) {
+      var nv = S.novos.filter(function (x) { return x.plate && norm(x.plate) === k; })[0];
+      S.cur = nv ? { kind: 'novo', key: k, novo: nv } : { kind: 'miss', key: k, typed: fmtPlate(raw) };
+    } else {
+      var mine = m.filter(function (r) { return r[F.fil] === S.unit; })[0];
+      S.cur = { kind: mine ? 'found' : 'other', key: k, row: mine || m[0] };
+    }
+    renderResult();
+  }
+  function clearCur() { S.cur = null; S.wiz = null; $('#plate').value = ''; renderResult(); $('#plate').focus(); }
+  function finish(msg) { save(); toast(msg); S.cur = null; S.wiz = null; $('#plate').value = ''; renderAll(); $('#plate').focus(); }
+  function commitFound(status) {
+    var cur = S.cur; if (!cur || cur.kind !== 'found') return;
+    var r = cur.row, sit = $('#sit') ? $('#sit').value : SITUACOES[0], st = stamp();
+    S.results[r[F.id]] = { id: r[F.id], plate: r[F.et], desc: r[F.desc], emp: r[F.emp], fil: r[F.fil], conta: r[F.conta], status: status,
+      situacao: status === 'ok' ? sit : '', onde: $('#onde') ? $('#onde').value.trim() : '', obs: $('#obs') ? $('#obs').value.trim() : '', time: st.time, date: st.date, ts: st.ts, por: S.name, unit: S.unit };
+    track(resEvent(S.results[r[F.id]]));
+    finish(status === 'ok' ? 'Confere: ' + r[F.et] : 'Divergência registrada: ' + r[F.et]);
+  }
+  function commitOther(status) {
+    var cur = S.cur; if (!cur || cur.kind !== 'other') return;
+    var r = cur.row, obs = $('#obs').value.trim(), onde = $('#onde').value.trim(), st = stamp();
+    if (status === 'erro' && !obs) { $('#msg').textContent = 'Explique o erro no campo de observações.'; $('#obs').focus(); return; }
+    var auto = status === 'transf' ? 'Base indicava ' + r[F.fil] + '; encontrado em ' + S.unit + '.' : '';
+    S.results[r[F.id]] = { id: r[F.id], plate: r[F.et], desc: r[F.desc], emp: r[F.emp], fil: r[F.fil], conta: r[F.conta], status: status,
+      situacao: status === 'transf' ? TRANSF : '', onde: status === 'transf' ? (S.unit + (onde ? ' – ' + onde : '')) : onde, obs: (auto + ' ' + obs).trim(), time: st.time, date: st.date, ts: st.ts, por: S.name, unit: S.unit };
+    track(resEvent(S.results[r[F.id]]));
+    finish(status === 'transf' ? 'Registrado em ' + S.unit + ': ' + r[F.et] : 'Erro informado: ' + r[F.et]);
+  }
+
+  /* ---------- novo item, um passo por vez ---------- */
+  function mostEmpresa() {
+    var c = {}, best = '', n = 0; unitRows().forEach(function (r) { c[r[F.emp]] = (c[r[F.emp]] || 0) + 1; });
+    for (var k in c) if (c[k] > n) { n = c[k]; best = k; } return best;
+  }
+  var STEPS = [
+    { key: 'desc', q: 'O que é o bem?', kind: 'text', req: true, ph: 'Ex.: Monitor Samsung 22 polegadas' },
+    { key: 'tipo', q: 'Que tipo de bem é?', kind: 'choice', opts: TIPOS, req: true },
+    { key: 'emp', q: 'De qual empresa é o bem?', kind: 'choice', opts: EMPRESAS, req: true },
+    { key: 'onde', q: 'Onde ele está na unidade?', kind: 'text', ph: 'Ex.: sala do financeiro (opcional)' },
+    { key: 'nf', q: 'Sabe a nota fiscal ou a data da compra?', kind: 'text', ph: 'Ex.: NF 1234, março de 2022 (opcional)' },
+    { key: 'obs', q: 'Quer anotar mais alguma coisa?', kind: 'text', ph: 'Observações (opcional)' }
+  ];
+  function startWiz(plate) { S.cur = null; S.wiz = { step: 0, plate: plate || '', d: { emp: '' } }; renderResult(); }
+  function renderWiz() {
+    var w = S.wiz, st = STEPS[w.step], box = $('#result'), last = w.step === STEPS.length - 1;
+    box.className = 'result';
+    var dots = STEPS.map(function (x, i) { return '<i class="' + (i <= w.step ? 'on' : '') + '"></i>'; }).join('');
+    var body;
+    if (st.kind === 'choice') {
+      var sel = w.d[st.key] || (st.key === 'emp' ? '' : '');
+      body = '<div class="choices" role="group">' + st.opts.map(function (o) { return '<button type="button" data-v="' + esc(o) + '" class="' + (sel === o ? 'sel' : '') + '">' + esc(o) + (st.key === 'emp' && o === mostEmpresa() ? ' (mais comum aqui)' : '') + '</button>'; }).join('') + '</div>';
+    } else {
+      body = '<input class="big" id="wizIn" type="text" placeholder="' + esc(st.ph || '') + '" value="' + esc(w.d[st.key] || '') + '" autocomplete="off">';
+    }
+    box.innerHTML =
+      '<div class="wiz"><div class="plate-line"><span class="chip novo">Novo item</span><span class="chip unit">' + (w.plate ? 'Placa ' + esc(w.plate) : 'Sem placa') + '</span><span class="chip unit">' + esc(S.unit) + '</span></div>' +
+      '<div class="dots" aria-hidden="true">' + dots + '</div><span class="lab">Passo ' + (w.step + 1) + ' de ' + STEPS.length + '</span>' +
+      '<h3>' + esc(st.q) + '</h3>' + body + '<div class="msg" id="msg"></div>' +
+      '<div class="row"><button class="btn ghost" id="wBack" type="button">' + (w.step ? 'Voltar' : 'Cancelar') + '</button>' +
+      (st.kind === 'choice' ? '' : '<button class="btn primary" id="wNext" type="button">' + (last ? 'Salvar item' : (st.req ? 'Próximo' : 'Próximo / pular')) + '</button>') + '</div></div>';
+    $('#wBack').onclick = function () { if (w.step) { w.step--; renderWiz(); } else clearCur(); };
+    if (st.kind === 'choice') {
+      box.querySelectorAll('.choices button').forEach(function (b) { b.onclick = function () { w.d[st.key] = b.getAttribute('data-v'); w.step++; renderWiz(); }; });
+    } else {
+      var inp = $('#wizIn'); inp.focus();
+      var next = function () {
+        var v = inp.value.trim();
+        if (st.req && !v) { $('#msg').textContent = 'Preencha para continuar.'; inp.focus(); return; }
+        w.d[st.key] = v;
+        if (last) saveNew(); else { w.step++; renderWiz(); }
+      };
+      $('#wNext').onclick = next;
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); next(); } });
+    }
+  }
+  function saveNew() {
+    var w = S.wiz, d = w.d, st = stamp();
+    var nn = { tipo: d.tipo, emp: d.emp === 'Não sei' ? '' : d.emp, fil: S.unit, onde: d.onde || '', desc: d.desc, plate: w.plate, nf: d.nf || '', obs: d.obs || '', time: st.time, date: st.date, ts: st.ts, por: S.name, ref: 'novo:' + SES + ':' + st.ts };
+    S.novos.push(nn); track(novoEvent(nn));
+    finish('Item novo registrado' + (w.plate ? ': placa ' + w.plate : ' (sem placa)'));
+  }
+  $('#btnNoPlate').onclick = function () { $('#plate').value = ''; startWiz(''); };
+
+  /* ---------- lista ---------- */
+  var FILTERS = [['all', 'Todos'], ['ok', 'Conferem'], ['bad', 'Não batem'], ['other', 'Outra unidade'], ['novo', 'Novos'], ['pend', 'Pendentes']];
+  function renderLog() {
+    $('#filters').innerHTML = FILTERS.map(function (f) { return '<button type="button" data-f="' + f[0] + '" aria-pressed="' + (S.filter === f[0]) + '">' + f[1] + '</button>'; }).join('');
+    var html = '', f = S.filter;
+    if (f === 'pend') {
+      var items = unitRows().filter(function (r) { return r[F.et] && !S.results[r[F.id]]; });
+      html = items.slice(0, 300).map(function (r) { return '<li><span class="pl">' + esc(r[F.et]) + '</span><span class="chip pend">Pendente</span><span class="ds">' + esc(r[F.desc]) + '</span></li>'; }).join('');
+    } else {
+      var all = [];
+      Object.keys(S.results).forEach(function (k) { var r = S.results[k]; all.push({ t: 'r', k: k, r: r, ts: r.ts }); });
+      S.novos.forEach(function (n, i) { all.push({ t: 'n', k: String(i), r: n, ts: n.ts }); });
+      all = all.filter(function (e) { return f === 'all' || (f === 'novo' ? e.t === 'n' : f === 'other' ? (e.t === 'r' && (e.r.status === 'transf' || e.r.status === 'erro')) : (e.t === 'r' && e.r.status === f)); });
+      all.sort(function (a, b) { return b.ts - a.ts; });
+      html = all.slice(0, 300).map(function (e) {
+        var r = e.r;
+        if (e.t === 'n') return '<li><span class="pl">' + (r.plate ? esc(r.plate) : 'Sem placa') + ' <span class="tm">' + esc(r.time) + '</span></span><span class="chip novo">Novo item</span><span class="ds">' + esc(r.desc) + '</span><span class="sm">' + esc([r.tipo, r.emp, r.onde].filter(Boolean).join(' · ')) + '</span>' + (r.obs ? '<span class="ob">Obs.: ' + esc(r.obs) + '</span>' : '') + '<span class="ac"><button class="btn ghost small" type="button" data-undo="n:' + e.k + '">Desfazer</button></span></li>';
+        return '<li><span class="pl">' + esc(r.plate) + ' <span class="tm">' + esc(r.time) + '</span></span><span class="chip ' + r.status + '">' + LABEL[r.status] + '</span><span class="ds">' + esc(r.desc) + '</span>' +
+          ((r.situacao || r.onde) ? '<span class="sm">' + esc([r.situacao, r.onde].filter(Boolean).join(' · ')) + '</span>' : '') + (r.obs ? '<span class="ob">Obs.: ' + esc(r.obs) + '</span>' : '') +
+          '<span class="ac"><button class="btn ghost small" type="button" data-undo="r:' + esc(e.k) + '">Desfazer</button></span></li>';
+      }).join('');
+    }
+    $('#log').innerHTML = html || '<li class="empty">' + (f === 'pend' ? 'Nada pendente.' : 'Nada conferido ainda.') + '</li>';
+  }
+  $('#filters').addEventListener('click', function (e) { var f = e.target.getAttribute && e.target.getAttribute('data-f'); if (f) { S.filter = f; renderLog(); } });
+  $('#log').addEventListener('click', function (e) {
+    var u = e.target.getAttribute && e.target.getAttribute('data-undo'); if (!u) return;
+    var p = u.split(':');
+    if (p[0] === 'r') { var kk = p.slice(1).join(':'); delete S.results[kk]; track({ tipo: 'desfeito', chave: kk }); }
+    else { var gone = S.novos.splice(+p[1], 1)[0]; if (gone) track({ tipo: 'desfeito', chave: gone.ref }); }
+    save(); renderAll(); toast('Desfeito');
+  });
+
+  /* ---------- copiar ---------- */
+  function cell(c) { return String(c == null ? '' : c).replace(/[\t\r\n]+/g, ' '); }
+  function tsvConf() {
+    var rows = [['ID', 'Empresa', 'Filial', 'Conta', 'Etiqueta (plaqueta)', 'Descrição do bem', 'Situação', 'Onde está / cliente', 'Conferido por', 'Data conferência', 'Observações', 'Resultado']];
+    Object.keys(S.results).map(function (k) { return S.results[k]; }).sort(function (a, b) { return a.ts - b.ts; })
+      .forEach(function (r) { rows.push([r.id, r.emp, r.fil, r.conta, r.plate, r.desc, r.situacao, r.onde, r.por, r.date, r.obs, LABEL_LONG[r.status]]); });
+    return rows.map(function (r) { return r.map(cell).join('\t'); }).join('\n');
+  }
+  function tsvNovos() {
+    var rows = [['Setor', 'Empresa', 'Filial / local', 'Descrição do bem', 'Etiqueta (se houver)', 'NF / data de compra (se souber)', 'Conferido por', 'Data', 'Observações']];
+    S.novos.slice().sort(function (a, b) { return a.ts - b.ts; }).forEach(function (n) { rows.push([n.tipo, n.emp, n.fil + (n.onde ? ' – ' + n.onde : ''), n.desc, n.plate, n.nf, n.por, n.date, n.obs]); });
+    return rows.map(function (r) { return r.map(cell).join('\t'); }).join('\n');
+  }
+  function copyText(t, what) {
+    var m = $('#copyMsg');
+    function fallback() {
+      var ta = document.createElement('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;opacity:0;top:0'; document.body.appendChild(ta); ta.select();
+      var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} document.body.removeChild(ta);
+      if (ok) toast(what + ' copiado'); else { m.textContent = 'Não consegui copiar. Selecione o texto abaixo e copie.'; showText(t); }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function () { toast(what + ' copiado'); }, fallback); else fallback();
+  }
+  function showText(t) { var ta = $('#manual'); if (!ta) { ta = document.createElement('textarea'); ta.id = 'manual'; ta.readOnly = true; ta.style.cssText = 'width:100%;min-height:120px;font-family:var(--font-mono);font-size:12px'; $('#copyMsg').after(ta); } ta.value = t; ta.focus(); ta.select(); }
+  $('#btnCopy').onclick = function () { copyText(tsvConf(), 'Conferência'); };
+  $('#btnCopyNew').onclick = function () { copyText(tsvNovos(), 'Itens novos'); };
+  var clearArmed = false;
+  $('#btnClear').onclick = function () {
+    var b = $('#btnClear');
+    if (!clearArmed) { clearArmed = true; b.textContent = 'Confirmar: apagar tudo'; b.classList.add('miss'); setTimeout(function () { clearArmed = false; b.textContent = 'Zerar conferência'; b.classList.remove('miss'); }, 4000); return; }
+    clearArmed = false; b.textContent = 'Zerar conferência'; b.classList.remove('miss');
+    Object.keys(S.results).forEach(function (k) { track({ tipo: 'desfeito', chave: k }); }); S.novos.forEach(function (n) { track({ tipo: 'desfeito', chave: n.ref }); });
+    S.results = {}; S.novos = []; S.cur = null; S.wiz = null; save(); renderAll(); toast('Conferência zerada');
+  };
+  $('#btnTheme').onclick = function () {
+    var r = document.documentElement, cur = r.getAttribute('data-theme'), dark = cur ? cur === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+    r.setAttribute('data-theme', dark ? 'light' : 'dark');
+  };
+
+  /* ---------- nome e unidade ---------- */
+  function openGate() {
+    $('#gateName').value = S.name || ''; $('#gateName').closest('.field').hidden = ONLINE; $('#gateUnit').value = S.unit || ''; $('#gateMsg').textContent = ''; $('#gate').hidden = false;
+    setTimeout(function () { if (ONLINE) $('#gateUnit').focus(); else { $('#gateName').focus(); $('#gateName').select(); } }, 0);
+  }
+  $('#gateForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var n = ONLINE ? S.name : $('#gateName').value.replace(/\s+/g, ' ').trim(), u = $('#gateUnit').value;
+    if (!n) { $('#gateMsg').textContent = 'Digite seu nome.'; $('#gateName').focus(); return; }
+    if (!u) { $('#gateMsg').textContent = 'Escolha a unidade.'; $('#gateUnit').focus(); return; }
+    S.name = n; S.unit = u; S.cur = null; S.wiz = null; save(); $('#gate').hidden = true; renderAll(); $('#plate').focus();
+    track({ tipo: 'entrou', chave: 'sessao:' + SES });
+  });
+
+  /* ---------- teclado ---------- */
+  $('#form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var k = norm($('#plate').value);
+    if (S.cur && S.cur.kind === 'found' && k === S.cur.key) { commitFound('ok'); return; }
+    S.wiz = null; search();
+  });
+  $('#plate').addEventListener('keydown', function (e) { if (e.key === 'Escape') clearCur(); });
+  $('#plate').addEventListener('input', function () { if (S.cur && norm($('#plate').value) !== S.cur.key) { S.cur = null; renderResult(); } });
+
+  function renderAll() { renderStats(); renderResult(); renderLog(); renderWho(); }
+  function start() { renderAll(); if (!S.name || !S.unit || !unitList.some(function (u) { return u.name === S.unit; })) { S.unit = unitList.some(function (u) { return u.name === S.unit; }) ? S.unit : ''; openGate(); } }
+  loadSaved(); renderAll(); loadBase(); setNet(); flush();
+})();
+</script>
+
+</body>
+</html>
