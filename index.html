@@ -51,7 +51,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .stat b { display: block; font-size: 22px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 .stat span { font-size: 12.5px; color: var(--muted); font-weight: 600; }
 .stat.ok b { color: var(--ok); } .stat.bad b { color: var(--bad); } .stat.miss b { color: var(--miss); }
-.bar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; display: flex; }
+.prog { display: flex; flex-direction: column; gap: 6px; }
+.prog-h { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.prog-h b { font-size: 26px; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.prog-h span { color: var(--muted); font-size: 14px; font-weight: 600; }
+.bar { height: 14px; border-radius: 99px; background: var(--line); overflow: hidden; display: flex; }
 .bar i { display: block; height: 100%; }
 .bar .b-ok { background: var(--ok); } .bar .b-bad { background: var(--bad); }
 
@@ -162,7 +166,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
   </div>
 
   <div class="stats" id="stats"></div>
-  <div class="bar" id="bar" aria-hidden="true"></div>
+  <div class="prog">
+    <div class="prog-h"><b id="progPct">0%</b><span id="progTxt">concluído</span></div>
+    <div class="bar" id="bar" role="progressbar" aria-label="Progresso da conferência" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+  </div>
 
   <div class="cols">
     <div class="stack">
@@ -381,9 +388,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
   function counts() {
     var c = { ok: 0, bad: 0, other: 0 }, k, r;
     for (k in S.results) { r = S.results[k]; if (r.status === 'ok') c.ok++; else if (r.status === 'bad') c.bad++; else c.other++; }
-    var plated = 0, done = 0;
-    unitRows().forEach(function (x) { if (x[F.et]) { plated++; if (S.results[x[F.id]]) done++; } });
-    return { ok: c.ok, bad: c.bad, other: c.other, novos: S.novos.length, plated: plated, pend: Math.max(0, plated - done) };
+    var plated = 0, done = 0, dOk = 0, dBad = 0;
+    unitRows().forEach(function (x) { if (x[F.et]) { plated++; var rr = S.results[x[F.id]]; if (rr) { done++; if (rr.status === 'ok') dOk++; else dBad++; } } });
+    return { ok: c.ok, bad: c.bad, other: c.other, novos: S.novos.length, plated: plated, pend: Math.max(0, plated - done), done: done, dOk: dOk, dBad: dBad };
   }
   function renderStats() {
     var c = counts();
@@ -394,8 +401,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
       '<div class="stat bad"><b>' + c.other + '</b><span>Outra unidade</span></div>' +
       '<div class="stat miss"><b>' + c.novos + '</b><span>Itens novos</span></div>' +
       '<div class="stat"><b>' + c.pend + '</b><span>Faltam conferir</span></div>';
-    var t = Math.max(1, c.plated);
-    $('#bar').innerHTML = '<i class="b-ok" style="width:' + (c.ok / t * 100) + '%"></i><i class="b-bad" style="width:' + ((c.bad + c.other) / t * 100) + '%"></i>';
+    var t = Math.max(1, c.plated), pct = c.plated ? Math.min(100, Math.round(c.done / c.plated * 100)) : 0;
+    $('#bar').innerHTML = '<i class="b-ok" style="width:' + (c.dOk / t * 100) + '%"></i><i class="b-bad" style="width:' + (c.dBad / t * 100) + '%"></i>';
+    $('#bar').setAttribute('aria-valuenow', pct);
+    $('#progPct').textContent = pct + '%';
+    $('#progTxt').textContent = 'concluído · ' + c.done + ' de ' + c.plated + ' bens com placa' + (S.unit ? ' em ' + S.unit : '');
   }
   function renderWho() {
     $('#who').innerHTML = S.name ? 'Conferente: <b>' + esc(S.name) + '</b> · Unidade: <b>' + esc(S.unit) + '</b> <button type="button" id="btnWho">trocar unidade</button>' + (sb ? ' <button type="button" id="btnOutX">sair</button>' : '') + ' · ' : '';
