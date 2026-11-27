@@ -142,6 +142,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .log .ac { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
 .empty { padding: 18px 12px; text-align: center; color: var(--muted); font-size: 14px; display: block !important; }
 
+.closebar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.closebar .hint { margin: 0; }
+.closed-banner { width: 100%; background: var(--miss-bg); color: var(--miss); border: 2px solid var(--miss); border-radius: 14px; padding: 12px 16px; font-size: 16px; font-weight: 600; }
+.closed-banner b { font-size: 18px; }
+body.closed [data-undo] { display: none; }
+.btn[disabled] { opacity: .45; cursor: not-allowed; }
+#closeDlg form p { margin: 0; font-size: 16px; line-height: 1.45; }
+#closeDlg .warnbox { background: var(--miss-bg); color: var(--miss); border: 2px solid var(--miss); border-radius: 12px; padding: 12px 14px; font-weight: 700; }
 .gate { position: fixed; inset: 0; z-index: 50; background: color-mix(in srgb, var(--bg) 92%, transparent); display: grid; place-items: center; padding: 16px; }
 .gate form { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 24px; width: min(460px, 100%); display: flex; flex-direction: column; gap: 14px; box-shadow: 0 12px 40px rgba(0,0,0,.18); }
 .gate h2 { font-size: 20px; letter-spacing: 0; text-transform: none; color: var(--ink); }
@@ -170,6 +178,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
     <div class="prog-h"><b id="progPct">0%</b><span id="progTxt">concluído</span></div>
     <div class="bar" id="bar" role="progressbar" aria-label="Progresso da conferência" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
   </div>
+
+  <div class="closebar" id="closeBar"></div>
 
   <div class="cols">
     <div class="stack">
@@ -211,6 +221,17 @@ button, input, select, textarea { font: inherit; color: inherit; }
     <div class="field"><label class="lab" for="gateUnit">Em qual unidade você está?</label><select id="gateUnit"></select></div>
     <p class="hint" id="gateMsg"></p>
     <button class="btn primary" type="submit">Começar conferência</button>
+  </form>
+</div>
+
+<div class="gate" id="closeDlg" hidden role="dialog" aria-modal="true" aria-labelledby="closeT">
+  <form id="closeForm">
+    <h2 id="closeT">Encerrar a contagem?</h2>
+    <p id="closeTxt"></p>
+    <div class="warnbox">Depois de encerrar, não é possível voltar a contar itens nesta unidade.</div>
+    <p class="hint" id="closeMsg" style="color:var(--miss);font-weight:600"></p>
+    <button class="btn miss" type="submit" id="closeGo">Sim, encerrar a contagem</button>
+    <button class="btn ghost" type="button" id="closeNo">Não, voltar a contar</button>
   </form>
 </div>
 
@@ -302,7 +323,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     unitList = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; }).map(function (u) { return { name: u, n: cnt[u] }; });
     $('#gateUnit').innerHTML = '<option value="">Escolha a unidade</option>' + unitList.map(function (u) { return '<option value="' + esc(u.name) + '">' + esc(u.name) + ' · ' + u.n + ' bens</option>'; }).join('');
     $('#baseInfo').textContent = ROWS.length + ' bens na base';
-    start();
+    start(); loadClosed(); if (sb && !setBase.t) setBase.t = setInterval(loadClosed, 20000);
   }
   /* ---------- modo online: login, liberação pelo administrador e base guardada no Supabase ---------- */
   function userSlug(v) { return String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, '.').replace(/[^a-z0-9._-]/g, ''); }
@@ -407,6 +428,48 @@ button, input, select, textarea { font: inherit; color: inherit; }
     $('#progPct').textContent = pct + '%';
     $('#progTxt').textContent = 'concluído · ' + c.done + ' de ' + c.plated + ' bens com placa' + (S.unit ? ' em ' + S.unit : '');
   }
+  /* ---------- encerramento da contagem da unidade ---------- */
+  var CLOSED = {}, CK = 'conf-encerrado-v1';
+  function isClosed() { return !!(S.unit && CLOSED[S.unit]); }
+  function fmtDt(v) { var d = new Date(v); return isNaN(d) ? '' : pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear() + ' às ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  async function loadClosed() {
+    if (sb) { var r = await sb.from('conf_encerramentos').select('*'); if (r.error) return; var m = {}; r.data.forEach(function (x) { m[x.unidade] = x; }); CLOSED = m; }
+    else { try { CLOSED = JSON.parse(localStorage.getItem(CK) || '{}') || {}; } catch (e) { CLOSED = {}; } }
+    renderAll();
+  }
+  function renderClose() {
+    var el = $('#closeBar'), cl = isClosed(); document.body.classList.toggle('closed', cl);
+    $('#plate').disabled = cl; $('#btnNoPlate').disabled = cl; $('#btnClear').disabled = cl; var sb2 = $('#form button[type=submit]'); if (sb2) sb2.disabled = cl;
+    if (!S.unit) { el.innerHTML = ''; return; }
+    if (cl) {
+      var c = CLOSED[S.unit];
+      el.innerHTML = '<div class="closed-banner"><b>Contagem encerrada</b> · ' + esc(S.unit) + ' · ' + esc(fmtDt(c.encerrado_em)) + ' por ' + esc(c.conferente) + ' · ' + (c.faltam ? c.faltam + ' bens ficaram sem conferir' : 'todos os bens com placa foram conferidos') + '</div>';
+      return;
+    }
+    el.innerHTML = '<button class="btn miss" id="btnEncerrar" type="button">Encerrar a contagem desta filial</button><span class="hint">Use só quando terminar. Depois não dá para voltar a contar.</span>';
+    $('#btnEncerrar').onclick = openClose;
+  }
+  function openClose() {
+    var c = counts();
+    $('#closeTxt').innerHTML = 'Você vai encerrar a contagem de <b>' + esc(S.unit) + '</b>. ' + (c.pend ? 'Ainda faltam <b>' + c.pend + '</b> de <b>' + c.plated + '</b> bens com placa; o administrador vai ver o que faltou.' : 'Todos os <b>' + c.plated + '</b> bens com placa foram conferidos.');
+    $('#closeMsg').textContent = ''; $('#closeGo').disabled = false; $('#closeDlg').hidden = false; $('#closeNo').focus();
+  }
+  $('#closeNo').onclick = function () { $('#closeDlg').hidden = true; };
+  $('#closeForm').addEventListener('submit', async function (e) {
+    e.preventDefault(); if (isClosed()) { $('#closeDlg').hidden = true; return; }
+    var c = counts(), msg = $('#closeMsg'), row = { unidade: S.unit, conferente: S.name || '?', total: c.plated, conferidos: c.done, faltam: c.pend, novos: c.novos, outra: c.other };
+    $('#closeGo').disabled = true; msg.textContent = '';
+    if (sb) {
+      flush();
+      if (queue.length || flushing) { msg.textContent = 'Ainda há registros a enviar. Verifique a internet, aguarde uns segundos e tente de novo.'; $('#closeGo').disabled = false; return; }
+      var r = await sb.from('conf_encerramentos').insert(row);
+      if (r.error && r.error.code !== '23505') { msg.textContent = 'Não consegui encerrar agora. Verifique a internet e tente de novo.'; $('#closeGo').disabled = false; return; }
+      await loadClosed();
+    } else {
+      row.encerrado_em = new Date().toISOString(); CLOSED[S.unit] = row; try { localStorage.setItem(CK, JSON.stringify(CLOSED)); } catch (x) {}
+    }
+    S.cur = null; S.wiz = null; $('#closeDlg').hidden = true; renderAll(); toast('Contagem encerrada');
+  });
   function renderWho() {
     $('#who').innerHTML = S.name ? 'Conferente: <b>' + esc(S.name) + '</b> · Unidade: <b>' + esc(S.unit) + '</b> <button type="button" id="btnWho">trocar unidade</button>' + (sb ? ' <button type="button" id="btnOutX">sair</button>' : '') + ' · ' : '';
     var b = $('#btnWho'); if (b) b.onclick = openGate; var o = $('#btnOutX'); if (o) o.onclick = signOut;
@@ -420,6 +483,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   }
   function renderResult() {
     var box = $('#result'), cur = S.cur;
+    if (isClosed()) { S.cur = null; S.wiz = null; box.className = 'result idle'; box.textContent = 'Contagem encerrada nesta unidade. Não é possível conferir mais itens.'; return; }
     if (S.wiz) { renderWiz(); return; }
     if (!cur) { box.className = 'result idle'; box.innerHTML = ROWS.length ? 'Digite a placa e aperte Enter. A descrição da base aparece aqui.' : 'Carregando a base…'; return; }
     if (cur.kind === 'novo') {
@@ -475,6 +539,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     }
   }
   function search() {
+    if (isClosed()) return;
     var raw = $('#plate').value, k = norm(raw);
     if (!k) { clearCur(); return; }
     $('#plate').value = fmtPlate(raw);
@@ -491,6 +556,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   function clearCur() { S.cur = null; S.wiz = null; $('#plate').value = ''; renderResult(); $('#plate').focus(); }
   function finish(msg) { save(); toast(msg); S.cur = null; S.wiz = null; $('#plate').value = ''; renderAll(); $('#plate').focus(); }
   function commitFound(status) {
+    if (isClosed()) return;
     var cur = S.cur; if (!cur || cur.kind !== 'found') return;
     var r = cur.row, sit = $('#sit') ? $('#sit').value : SITUACOES[0], st = stamp();
     S.results[r[F.id]] = { id: r[F.id], plate: r[F.et], desc: r[F.desc], emp: r[F.emp], fil: r[F.fil], conta: r[F.conta], status: status,
@@ -499,6 +565,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     finish(status === 'ok' ? 'Confere: ' + r[F.et] : 'Divergência registrada: ' + r[F.et]);
   }
   function commitOther(status) {
+    if (isClosed()) return;
     var cur = S.cur; if (!cur || cur.kind !== 'other') return;
     var r = cur.row, obs = $('#obs').value.trim(), onde = $('#onde').value.trim(), st = stamp();
     if (status === 'erro' && !obs) { $('#msg').textContent = 'Explique o erro no campo de observações.'; $('#obs').focus(); return; }
@@ -522,7 +589,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     { key: 'nf', q: 'Sabe a nota fiscal ou a data da compra?', kind: 'text', ph: 'Ex.: NF 1234, março de 2022 (opcional)' },
     { key: 'obs', q: 'Quer anotar mais alguma coisa?', kind: 'text', ph: 'Observações (opcional)' }
   ];
-  function startWiz(plate) { S.cur = null; S.wiz = { step: 0, plate: plate || '', d: { emp: '' } }; renderResult(); }
+  function startWiz(plate) { if (isClosed()) return; S.cur = null; S.wiz = { step: 0, plate: plate || '', d: { emp: '' } }; renderResult(); }
   function renderWiz() {
     var w = S.wiz, st = STEPS[w.step], box = $('#result'), last = w.step === STEPS.length - 1;
     box.className = 'result';
@@ -589,7 +656,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   }
   $('#filters').addEventListener('click', function (e) { var f = e.target.getAttribute && e.target.getAttribute('data-f'); if (f) { S.filter = f; renderLog(); } });
   $('#log').addEventListener('click', function (e) {
-    var u = e.target.getAttribute && e.target.getAttribute('data-undo'); if (!u) return;
+    var u = e.target.getAttribute && e.target.getAttribute('data-undo'); if (!u || isClosed()) return;
     var p = u.split(':');
     if (p[0] === 'r') { var kk = p.slice(1).join(':'); delete S.results[kk]; track({ tipo: 'desfeito', chave: kk }); }
     else { var gone = S.novos.splice(+p[1], 1)[0]; if (gone) track({ tipo: 'desfeito', chave: gone.ref }); }
@@ -623,7 +690,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   $('#btnCopyNew').onclick = function () { copyText(tsvNovos(), 'Itens novos'); };
   var clearArmed = false;
   $('#btnClear').onclick = function () {
-    var b = $('#btnClear');
+    var b = $('#btnClear'); if (isClosed()) return;
     if (!clearArmed) { clearArmed = true; b.textContent = 'Confirmar: apagar tudo'; b.classList.add('miss'); setTimeout(function () { clearArmed = false; b.textContent = 'Zerar conferência'; b.classList.remove('miss'); }, 4000); return; }
     clearArmed = false; b.textContent = 'Zerar conferência'; b.classList.remove('miss');
     Object.keys(S.results).forEach(function (k) { track({ tipo: 'desfeito', chave: k }); }); S.novos.forEach(function (n) { track({ tipo: 'desfeito', chave: n.ref }); });
@@ -658,7 +725,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   $('#plate').addEventListener('keydown', function (e) { if (e.key === 'Escape') clearCur(); });
   $('#plate').addEventListener('input', function () { if (S.cur && norm($('#plate').value) !== S.cur.key) { S.cur = null; renderResult(); } });
 
-  function renderAll() { renderStats(); renderResult(); renderLog(); renderWho(); }
+  function renderAll() { renderStats(); renderResult(); renderLog(); renderWho(); renderClose(); }
   function start() { renderAll(); if (!S.name || !S.unit || !unitList.some(function (u) { return u.name === S.unit; })) { S.unit = unitList.some(function (u) { return u.name === S.unit; }) ? S.unit : ''; openGate(); } }
   loadSaved(); renderAll(); loadBase(); setNet(); flush();
 })();
