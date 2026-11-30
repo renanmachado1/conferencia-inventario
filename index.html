@@ -675,7 +675,7 @@ body.closed [data-undo] { display: none; }
     var plt = r[F.et] || ($('#placaNova') && $('#placaNova').value.trim() ? fmtPlate($('#placaNova').value) : r[F.id]);
     S.results[r[F.id]] = { id: r[F.id], plate: plt, desc: r[F.desc], emp: r[F.emp], fil: r[F.fil], conta: r[F.conta], status: status,
       situacao: status === 'ok' ? sit : '', onde: $('#onde') ? $('#onde').value.trim() : '', obs: $('#obs') ? $('#obs').value.trim() : '', time: st.time, date: st.date, ts: st.ts, por: S.name, unit: S.unit };
-    track(resEvent(S.results[r[F.id]]));
+    track(resEvent(S.results[r[F.id]], { conta: r[F.conta], empresa: r[F.emp], sem_placa: !r[F.et], placa_colada: !r[F.et] && plt !== r[F.id] ? plt : '' }));
     finish(status === 'ok' ? 'Confere: ' + plt : 'Divergência registrada: ' + plt);
   }
   function commitOther(status) {
