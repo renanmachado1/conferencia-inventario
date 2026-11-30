@@ -116,6 +116,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .chip.pend, .chip.unit { background: var(--surface); color: var(--muted); border: 1px solid var(--line); }
 .warn { font-size: 14px; background: var(--bad-bg); color: var(--bad); border: 1px solid var(--bad); border-radius: 10px; padding: 9px 12px; font-weight: 600; }
 .warn.soft { border-color: transparent; }
+.warn.teambox { background: var(--miss-bg); color: var(--miss); border: 2px solid var(--miss); font-size: 15px; font-weight: 600; line-height: 1.4; margin-bottom: 10px; }
+.chip.team { background: var(--surface); color: var(--muted); border: 1px solid var(--line); }
 .msg { font-size: 13px; color: var(--miss); font-weight: 600; min-height: 1em; }
 
 .wiz { display: flex; flex-direction: column; gap: 12px; }
@@ -278,7 +280,53 @@ body.closed [data-undo] { display: none; }
   var LABEL = { ok: 'Confere', bad: 'Não bate', transf: 'Outra unidade', erro: 'Erro informado', novo: 'Novo item' };
   var LABEL_LONG = { ok: 'Confere', bad: 'Não bate com a descrição', transf: 'Encontrado em outra unidade', erro: 'Erro informado' };
   var S = { name: '', unit: '', results: {}, novos: [], cur: null, wiz: null, filter: 'all' };
-  var ROWS = [], idx = {}, unitList = [];
+  var ROWS = [], idx = {}, unitList = [], byId = {};
+
+  /* ---------- contagem dos colegas (todos veem o que os outros já conferiram) ---------- */
+  var TEAM = {}, TNOVOS = {}, SEEN = {}, LASTID = 0, MYUID = '', teamT = null, teamTick = 0;
+  var TEAM_TIPOS = ['ok', 'bad', 'transf', 'erro', 'novo', 'desfeito'];
+  function applyEv(e) {
+    if (!e || SEEN[e.id]) return; SEEN[e.id] = 1; if (e.id > LASTID) LASTID = e.id;
+    var k = e.item_id || e.chave; if (!k) return;
+    if (e.tipo === 'desfeito') { k = e.chave || k; if (TEAM[k] && TEAM[k].sessao === e.sessao) delete TEAM[k]; if (TNOVOS[k] && TNOVOS[k].sessao === e.sessao) delete TNOVOS[k]; return; }
+    if (e.sessao === SES) return;
+    if (e.tipo === 'novo') TNOVOS[e.chave || k] = e; else if (e.tipo === 'ok' || e.tipo === 'bad' || e.tipo === 'transf' || e.tipo === 'erro') { TEAM[k] = e; NEWK[k] = 1; }
+  }
+  var NEWK = {}, READY = false;
+  function teamRender() {
+    clearTimeout(teamRender.t);
+    teamRender.t = setTimeout(function () {
+      if (!S.unit) return; var c = S.cur;
+      if (READY && c && c.row && NEWK[c.row[F.id]] && TEAM[c.row[F.id]]) toast('Atenção: ' + TEAM[c.row[F.id]].conferente + ' acabou de contar este item');
+      NEWK = {}; renderStats(); renderResult(); renderLog();
+    }, 250);
+  }
+  async function loadTeam() {
+    if (!sb) return;
+    try {
+      for (var n = 0; n < 40; n++) {
+        var r = await sb.from('conferencia_eventos').select('id,criado_em,user_id,sessao,conferente,unidade,tipo,chave,item_id,placa,descricao,situacao,onde').in('tipo', TEAM_TIPOS).gt('id', LASTID).order('id').limit(1000);
+        if (r.error) return; r.data.forEach(applyEv); if (r.data.length < 1000) break;
+      }
+      teamRender(); READY = true;
+    } catch (e) {}
+  }
+  function startTeam() {
+    if (teamT || !sb) return; loadTeam(); teamT = setInterval(loadTeam, 15000);
+    try { sb.channel('conf-team').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'conferencia_eventos' }, function (p) { if (p && p.new && TEAM_TIPOS.indexOf(p.new.tipo) >= 0) { applyEv(p.new); teamRender(); } }).subscribe(); } catch (e) {}
+  }
+  function agoTxt(v) {
+    var d = new Date(v); if (isNaN(d)) return ''; var m = Math.round((Date.now() - d.getTime()) / 60000), hh = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    if (m < 1) return 'agora há pouco'; if (m < 60) return 'há ' + m + ' minuto' + (m > 1 ? 's' : '');
+    var t0 = new Date(); t0.setHours(0, 0, 0, 0); var y0 = new Date(t0.getTime() - 86400000);
+    if (d >= t0) return 'hoje às ' + hh + ' (há ' + Math.floor(m / 60) + ' h)'; if (d >= y0) return 'ontem às ' + hh;
+    return 'em ' + pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + ' às ' + hh;
+  }
+  function whoTxt(e) { return MYUID && e.user_id === MYUID ? 'Você (em outro aparelho)' : 'Seu colega ' + esc(e.conferente || '?'); }
+  function teamMsg(e) {
+    var det = [LABEL[e.tipo] || e.tipo, e.situacao && e.tipo === 'ok' && e.situacao !== SITUACOES[0] ? e.situacao : '', e.onde].filter(Boolean).join(' · ');
+    return '<b>' + whoTxt(e) + '</b> já contou ' + (e.placa ? 'a placa <b>' + esc(e.placa) + '</b>' : 'este item') + (e.unidade && e.unidade !== S.unit ? ' em ' + esc(e.unidade) : '') + ' <b>' + esc(agoTxt(e.criado_em)) + '</b>' + (det ? ' (' + esc(det) + ')' : '') + '. Se for contar de novo, é só confirmar.';
+  }
 
   /* ---------- envio ao painel do administrador (só se houver conexão configurada) ---------- */
   var CF = window.__CONF || {}, sb = null, ONLINE = !!CF.url && !window.__BASE;
@@ -323,8 +371,9 @@ body.closed [data-undo] { display: none; }
 
   /* ---------- base ---------- */
   function setBase(data) {
-    ROWS = data.rows; idx = {}; var cnt = {};
+    ROWS = data.rows; idx = {}; byId = {}; var cnt = {};
     ROWS.forEach(function (r) {
+      byId[r[F.id]] = r;
       cnt[r[F.fil]] = (cnt[r[F.fil]] || 0) + 1;
       if (r[F.et]) r[F.et] = fmtPlate(r[F.et]);
       var k = norm(r[F.et]); if (k) (idx[k] = idx[k] || []).push(r);
@@ -332,7 +381,7 @@ body.closed [data-undo] { display: none; }
     unitList = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; }).map(function (u) { return { name: u, n: cnt[u] }; });
     $('#gateUnit').innerHTML = '<option value="">Escolha a unidade</option>' + unitList.map(function (u) { return '<option value="' + esc(u.name) + '">' + esc(u.name) + ' · ' + u.n + ' bens</option>'; }).join('');
     $('#baseInfo').textContent = ROWS.length + ' bens na base';
-    start(); loadClosed(); if (sb && !setBase.t) setBase.t = setInterval(loadClosed, 20000);
+    start(); loadClosed(); if (sb && !setBase.t) setBase.t = setInterval(loadClosed, 20000); startTeam();
   }
   /* ---------- modo online: login, liberação pelo administrador e base guardada no Supabase ---------- */
   function userSlug(v) { return String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, '.').replace(/[^a-z0-9._-]/g, ''); }
@@ -351,7 +400,7 @@ body.closed [data-undo] { display: none; }
   }
   async function afterLogin() {
     var ses = (await sb.auth.getSession()).data.session; if (!ses) { showAuth(); return; }
-    var uid = ses.user.id; LS = 'conf-inventario-v2:' + uid; loadSaved();
+    var uid = ses.user.id; MYUID = uid; LS = 'conf-inventario-v2:' + uid; loadSaved();
     var adm = await sb.from('conf_admins').select('user_id').eq('user_id', uid);
     var isAdm = !!(adm.data && adm.data.length);
     var pr = await sb.from('conf_usuarios').select('*').eq('id', uid), prof = pr.data && pr.data[0];
@@ -414,13 +463,19 @@ body.closed [data-undo] { display: none; }
   }
   function unitRows() { return ROWS.filter(function (r) { return r[F.fil] === S.unit; }); }
 
+  /* itens desta unidade já contados pelos colegas (inclui os achados aqui de outra unidade) */
+  function teamUnit() {
+    var U = {}, k, e; for (k in TEAM) { e = TEAM[k]; if (e.unidade === S.unit || (byId[k] && byId[k][F.fil] === S.unit)) U[k] = { status: e.tipo, ev: e }; } return U;
+  }
   /* ---------- números ---------- */
   function counts() {
-    var c = { ok: 0, bad: 0, other: 0 }, k, r;
-    for (k in S.results) { r = S.results[k]; if (r.status === 'ok') c.ok++; else if (r.status === 'bad') c.bad++; else c.other++; }
+    var c = { ok: 0, bad: 0, other: 0 }, k, r, U = teamUnit(), nTeam = 0;
+    for (k in S.results) U[k] = { status: S.results[k].status, mine: true };
+    for (k in U) { if (!U[k].mine) nTeam++; if (U[k].status === 'ok') c.ok++; else if (U[k].status === 'bad') c.bad++; else c.other++; }
     var plated = 0, done = 0, dOk = 0, dBad = 0;
-    unitRows().forEach(function (x) { plated++; var rr = S.results[x[F.id]]; if (rr) { done++; if (rr.status === 'ok') dOk++; else dBad++; } });
-    return { ok: c.ok, bad: c.bad, other: c.other, novos: S.novos.length, plated: plated, pend: Math.max(0, plated - done), done: done, dOk: dOk, dBad: dBad };
+    unitRows().forEach(function (x) { plated++; var rr = U[x[F.id]]; if (rr) { done++; if (rr.status === 'ok') dOk++; else dBad++; } });
+    var nv = S.novos.length; for (k in TNOVOS) if (TNOVOS[k].unidade === S.unit) nv++;
+    return { ok: c.ok, bad: c.bad, other: c.other, novos: nv, plated: plated, pend: Math.max(0, plated - done), done: done, dOk: dOk, dBad: dBad, team: nTeam };
   }
   function renderStats() {
     var c = counts();
@@ -435,7 +490,7 @@ body.closed [data-undo] { display: none; }
     $('#bar').innerHTML = '<i class="b-ok" style="width:' + (c.dOk / t * 100) + '%"></i><i class="b-bad" style="width:' + (c.dBad / t * 100) + '%"></i>';
     $('#bar').setAttribute('aria-valuenow', pct);
     $('#progPct').textContent = pct + '%';
-    $('#progTxt').textContent = 'concluído · ' + c.done + ' de ' + c.plated + ' bens' + (S.unit ? ' em ' + S.unit : '');
+    $('#progTxt').textContent = 'concluído · ' + c.done + ' de ' + c.plated + ' bens' + (S.unit ? ' em ' + S.unit : '') + (c.team ? ' · inclui ' + c.team + ' contados por colegas' : '');
   }
   /* ---------- encerramento da contagem da unidade ---------- */
   var CLOSED = {}, CK = 'conf-encerrado-v1';
@@ -513,7 +568,7 @@ body.closed [data-undo] { display: none; }
       var L = cur.list, shown = L.slice(0, 8);
       box.className = 'result';
       box.innerHTML = '<div class="desc"><p><b>' + L.length + '</b> bem(ns) desta unidade combinam com “' + esc(cur.typed) + '”. Toque no que está na sua frente:</p></div>' +
-        '<div class="picks">' + shown.map(function (r, i) { var d = S.results[r[F.id]]; return '<button type="button" class="btn pick" data-pick="' + i + '"><span class="pk-id">' + esc(r[F.id]) + (r[F.et] ? ' · placa ' + esc(r[F.et]) : ' · sem placa') + (d ? ' · já conferido' : '') + '</span><span class="pk-d">' + esc(r[F.desc]) + '</span><span class="pk-s">' + esc([r[F.conta], r[F.loc]].filter(Boolean).join(' · ')) + '</span></button>'; }).join('') + '</div>' +
+        '<div class="picks">' + shown.map(function (r, i) { var d = S.results[r[F.id]], te = TEAM[r[F.id]]; return '<button type="button" class="btn pick" data-pick="' + i + '"><span class="pk-id">' + esc(r[F.id]) + (r[F.et] ? ' · placa ' + esc(r[F.et]) : ' · sem placa') + (d ? ' · já conferido' : '') + (te && !d ? ' · já contado por ' + esc(te.conferente) + ' ' + esc(agoTxt(te.criado_em)) : '') + '</span><span class="pk-d">' + esc(r[F.desc]) + '</span><span class="pk-s">' + esc([r[F.conta], r[F.loc]].filter(Boolean).join(' · ')) + '</span></button>'; }).join('') + '</div>' +
         (L.length > shown.length ? '<p class="hint">Mostrando 8. Digite mais palavras para afinar a busca.</p>' : '') +
         '<div class="row"><button class="btn ghost" id="btnNew" type="button">Nenhum deles: registrar novo item</button><button class="btn ghost" id="btnCancel" type="button">Cancelar</button></div>';
       box.querySelectorAll('[data-pick]').forEach(function (b) { b.onclick = function () { var r = L[+b.getAttribute('data-pick')]; $('#plate').value = r[F.et] || r[F.id]; S.cur = { kind: 'found', key: norm($('#plate').value), row: r }; renderResult(); }; });
@@ -533,9 +588,10 @@ body.closed [data-undo] { display: none; }
     }
     var r = cur.row, prev = S.results[r[F.id]];
     var pc = prev ? '<span class="chip ' + prev.status + '">Já conferido: ' + LABEL[prev.status] + ' às ' + esc(prev.time) + '</span>' : '';
+    var tmEv = TEAM[r[F.id]], tb = tmEv ? '<div class="warn teambox">' + teamMsg(tmEv) + '</div>' : '';
     if (cur.kind === 'found') {
       box.className = 'result';
-      box.innerHTML =
+      box.innerHTML = tb +
         '<div class="plate-line"><span class="lab">' + (r[F.et] ? 'Placa' : 'Código') + '</span><span class="plate">' + esc(r[F.et] || r[F.id]) + '</span>' + (r[F.et] ? '' : '<span class="chip novo">Sem placa na base</span>') + '<span class="chip unit">' + esc(r[F.fil]) + '</span>' + pc + '</div>' +
         '<div class="desc-row"><div class="desc"><span class="lab">Descrição na base</span><p>' + esc(r[F.desc]) + '</p>' + facts(r) + '</div>' +
         '<div class="acts"><button class="btn ok" id="btnOk" type="button">' + ICON_OK + 'Confere</button><button class="btn bad" id="btnBad" type="button">' + ICON_X + 'Não bate com a descrição</button></div></div>' +
@@ -547,7 +603,7 @@ body.closed [data-undo] { display: none; }
       $('#btnBad').onclick = function () { commitFound('bad'); };
     } else {
       box.className = 'result other';
-      box.innerHTML =
+      box.innerHTML = tb +
         '<div class="warn">Essa placa já está cadastrada em outra unidade: ' + esc(r[F.fil]) + '.</div>' +
         '<div class="plate-line"><span class="lab">Placa</span><span class="plate">' + esc(r[F.et]) + '</span>' + pc + '</div>' +
         '<div class="desc"><span class="lab">Descrição na base</span><p>' + esc(r[F.desc]) + '</p>' + facts(r) + '</div>' +
@@ -661,13 +717,16 @@ body.closed [data-undo] { display: none; }
   $('#btnNoPlate').onclick = function () { $('#plate').value = ''; startWiz(''); };
 
   /* ---------- lista ---------- */
-  var FILTERS = [['all', 'Todos'], ['ok', 'Conferem'], ['bad', 'Não batem'], ['other', 'Outra unidade'], ['novo', 'Novos'], ['pend', 'Pendentes']];
+  var FILTERS = [['all', 'Todos'], ['ok', 'Conferem'], ['bad', 'Não batem'], ['other', 'Outra unidade'], ['novo', 'Novos'], ['team', 'Dos colegas'], ['pend', 'Pendentes']];
   function renderLog() {
     $('#filters').innerHTML = FILTERS.map(function (f) { return '<button type="button" data-f="' + f[0] + '" aria-pressed="' + (S.filter === f[0]) + '">' + f[1] + '</button>'; }).join('');
     var html = '', f = S.filter;
     if (f === 'pend') {
-      var items = unitRows().filter(function (r) { return !S.results[r[F.id]]; });
+      var TU = teamUnit(), items = unitRows().filter(function (r) { return !S.results[r[F.id]] && !TU[r[F.id]]; });
       html = items.slice(0, 300).map(function (r) { return '<li><span class="pl">' + (r[F.et] ? esc(r[F.et]) : esc(r[F.id])) + '</span><span class="chip pend">' + (r[F.et] ? 'Pendente' : 'Pendente · sem placa') + '</span><span class="ds">' + esc(r[F.desc]) + '</span></li>'; }).join('');
+    } else if (f === 'team') {
+      var TU2 = teamUnit(), lst = Object.keys(TU2).filter(function (k) { return !S.results[k]; }).map(function (k) { return TU2[k].ev; }).sort(function (a, b) { return String(b.criado_em).localeCompare(String(a.criado_em)); });
+      html = lst.slice(0, 300).map(function (e) { return '<li><span class="pl">' + esc(e.placa || e.item_id) + '</span><span class="chip ' + e.tipo + '">' + (LABEL[e.tipo] || e.tipo) + '</span><span class="ds">' + esc(e.descricao || (byId[e.item_id] || [])[F.desc] || '') + '</span><span class="sm">' + whoTxt(e).replace(/<[^>]*>/g, '') + ' · ' + esc(agoTxt(e.criado_em)) + (e.onde ? ' · ' + esc(e.onde) : '') + '</span></li>'; }).join('');
     } else {
       var all = [];
       Object.keys(S.results).forEach(function (k) { var r = S.results[k]; all.push({ t: 'r', k: k, r: r, ts: r.ts }); });
@@ -682,7 +741,7 @@ body.closed [data-undo] { display: none; }
           '<span class="ac"><button class="btn ghost small" type="button" data-undo="r:' + esc(e.k) + '">Desfazer</button></span></li>';
       }).join('');
     }
-    $('#log').innerHTML = html || '<li class="empty">' + (f === 'pend' ? 'Nada pendente.' : 'Nada conferido ainda.') + '</li>';
+    $('#log').innerHTML = html || '<li class="empty">' + (f === 'pend' ? 'Nada pendente.' : f === 'team' ? 'Nenhum colega contou itens ainda.' : 'Nada conferido ainda.') + '</li>';
   }
   $('#filters').addEventListener('click', function (e) { var f = e.target.getAttribute && e.target.getAttribute('data-f'); if (f) { S.filter = f; renderLog(); } });
   $('#log').addEventListener('click', function (e) {
@@ -749,7 +808,11 @@ body.closed [data-undo] { display: none; }
   $('#form').addEventListener('submit', function (e) {
     e.preventDefault();
     var k = norm($('#plate').value);
-    if (S.cur && S.cur.kind === 'found' && k === S.cur.key) { commitFound('ok'); return; }
+    if (S.cur && S.cur.kind === 'found' && k === S.cur.key) {
+      var te = TEAM[S.cur.row[F.id]];
+      if (te && !S.results[S.cur.row[F.id]]) { toast('Já contado por ' + te.conferente + ' ' + agoTxt(te.criado_em) + '. Toque em Confere para contar de novo.'); return; }
+      commitFound('ok'); return;
+    }
     S.wiz = null; search();
   });
   $('#plate').addEventListener('keydown', function (e) { if (e.key === 'Escape') clearCur(); });
