@@ -37,8 +37,10 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .08em; text-t
 .lab { font-size: 12px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
 button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
-.top p { margin: 0; color: var(--muted); font-size: 14px; }
+.top { display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 6px 16px; }
+.top h1 { min-width: 0; }
+.top #btnEncerrar { grid-column: 2; grid-row: 1; justify-self: end; margin-left: 24px; white-space: nowrap; }
+.top p { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 14px; }
 #who b { color: var(--ink); font-weight: 700; }
 .seg { display: flex; gap: 6px; }
 .seg button { flex: 1; border: 1px solid var(--line); background: var(--surface2); border-radius: 10px; padding: 8px; font-weight: 600; cursor: pointer; }
@@ -155,6 +157,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn.pick .pk-s { font-size: 12.5px; color: var(--muted); font-weight: 500; }
 .closebar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .closebar .hint { margin: 0; }
+.closebar:empty { display: none; }
 .closed-banner { width: 100%; background: var(--miss-bg); color: var(--miss); border: 2px solid var(--miss); border-radius: 14px; padding: 12px 16px; font-size: 16px; font-weight: 600; }
 .closed-banner b { font-size: 18px; }
 body.closed [data-undo] { display: none; }
@@ -181,6 +184,7 @@ body.closed [data-undo] { display: none; }
 <div class="wrap">
   <div class="top">
     <h1>Conferência de inventário</h1>
+    <button class="btn miss small" id="btnEncerrar" type="button" hidden>Encerrar contagem</button>
     <p><span id="who"></span><span id="net"></span><span id="baseInfo">Carregando a base…</span></p>
   </div>
 
@@ -323,9 +327,9 @@ body.closed [data-undo] { display: none; }
     return 'em ' + pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + ' às ' + hh;
   }
   function whoTxt(e) { return MYUID && e.user_id === MYUID ? 'Você (em outro aparelho)' : 'Seu colega ' + esc(e.conferente || '?'); }
-  function teamMsg(e) {
+  function teamMsg(e, blocked) {
     var det = [LABEL[e.tipo] || e.tipo, e.situacao && e.tipo === 'ok' && e.situacao !== SITUACOES[0] ? e.situacao : '', e.onde].filter(Boolean).join(' · ');
-    return '<b>' + whoTxt(e) + '</b> já contou ' + (e.placa ? 'a placa <b>' + esc(e.placa) + '</b>' : 'este item') + (e.unidade && e.unidade !== S.unit ? ' em ' + esc(e.unidade) : '') + ' <b>' + esc(agoTxt(e.criado_em)) + '</b>' + (det ? ' (' + esc(det) + ')' : '') + '. Se for contar de novo, é só confirmar.';
+    return '<b>' + whoTxt(e) + '</b> já contou ' + (e.placa ? 'a placa <b>' + esc(e.placa) + '</b>' : 'este item') + (e.unidade && e.unidade !== S.unit ? ' em ' + esc(e.unidade) : '') + ' <b>' + esc(agoTxt(e.criado_em)) + '</b>' + (det ? ' (' + esc(det) + ')' : '') + '.' + (blocked ? ' Este item já está contado, então <b>não precisa contar de novo</b>.' : '');
   }
 
   /* ---------- envio ao painel do administrador (só se houver conexão configurada) ---------- */
@@ -504,14 +508,13 @@ body.closed [data-undo] { display: none; }
   function renderClose() {
     var el = $('#closeBar'), cl = isClosed(); document.body.classList.toggle('closed', cl);
     $('#plate').disabled = cl; $('#btnNoPlate').disabled = cl; $('#btnClear').disabled = cl; var sb2 = $('#form button[type=submit]'); if (sb2) sb2.disabled = cl;
-    if (!S.unit) { el.innerHTML = ''; return; }
+    var be = $('#btnEncerrar'); be.hidden = cl || !S.unit; be.onclick = openClose; el.innerHTML = '';
+    if (!S.unit) return;
     if (cl) {
       var c = CLOSED[S.unit];
       el.innerHTML = '<div class="closed-banner"><b>Contagem encerrada</b> · ' + esc(S.unit) + ' · ' + esc(fmtDt(c.encerrado_em)) + ' por ' + esc(c.conferente) + ' · ' + (c.faltam ? c.faltam + ' bens ficaram sem conferir' : 'todos os bens foram conferidos') + '</div>';
       return;
     }
-    el.innerHTML = '<button class="btn miss" id="btnEncerrar" type="button">Encerrar a contagem desta filial</button><span class="hint">Use só quando terminar. Depois não dá para voltar a contar.</span>';
-    $('#btnEncerrar').onclick = openClose;
   }
   function openClose() {
     var c = counts();
@@ -588,7 +591,31 @@ body.closed [data-undo] { display: none; }
     }
     var r = cur.row, prev = S.results[r[F.id]];
     var pc = prev ? '<span class="chip ' + prev.status + '">Já conferido: ' + LABEL[prev.status] + ' às ' + esc(prev.time) + '</span>' : '';
-    var tmEv = TEAM[r[F.id]], tb = tmEv ? '<div class="warn teambox">' + teamMsg(tmEv) + '</div>' : '';
+    var tmEv = TEAM[r[F.id]], blocked = !!(tmEv && !prev), tb = tmEv ? '<div class="warn teambox">' + teamMsg(tmEv, blocked) + '</div>' : '';
+    if (blocked) {
+      box.className = 'result other';
+      box.innerHTML = tb +
+        '<div class="plate-line"><span class="lab">' + (r[F.et] ? 'Placa' : 'Código') + '</span><span class="plate">' + esc(r[F.et] || r[F.id]) + '</span><span class="chip unit">' + esc(r[F.fil]) + '</span><span class="chip ' + tmEv.tipo + '">' + (LABEL[tmEv.tipo] || tmEv.tipo) + '</span></div>' +
+        '<div class="desc"><span class="lab">Descrição na base</span><p>' + esc(r[F.desc]) + '</p>' + facts(r) + '</div>' +
+        (cur.relato
+          ? '<div class="field"><label class="lab" for="relObs">O que está errado? Relatar erro ao administrador</label><textarea id="relObs" rows="3" placeholder="Ex.: o bem não está onde o colega marcou; a descrição não bate; marcaram a placa errada…"></textarea></div><div class="msg" id="msg"></div>' +
+            '<div class="row"><button class="btn miss" id="btnRelSend" type="button">Enviar relato</button><button class="btn ghost" id="btnRelBack" type="button">Voltar</button></div>'
+          : '<div class="row"><button class="btn primary" id="btnNext" type="button">Ok, próximo bem</button><button class="btn miss" id="btnRel" type="button">Relatar erro…</button></div>');
+      if (cur.relato) {
+        $('#relObs').focus();
+        $('#btnRelBack').onclick = function () { cur.relato = false; renderResult(); };
+        $('#btnRelSend').onclick = function () {
+          var txt = $('#relObs').value.replace(/\s+/g, ' ').trim(); if (txt.length < 3) { $('#msg').textContent = 'Descreva o erro para enviar.'; $('#relObs').focus(); return; }
+          var st = stamp();
+          track({ tipo: 'relato', chave: 'relato:' + SES + ':' + st.ts, item_id: r[F.id], placa: r[F.et] || r[F.id], descricao: r[F.desc], obs: txt, origem: 'relato', extra: { contado_por: tmEv.conferente, contado_tipo: tmEv.tipo, contado_em: tmEv.criado_em, base_unidade: r[F.fil] } });
+          toast('Relato enviado ao administrador'); clearCur();
+        };
+      } else {
+        $('#btnNext').onclick = clearCur;
+        $('#btnRel').onclick = function () { cur.relato = true; renderResult(); };
+      }
+      return;
+    }
     if (cur.kind === 'found') {
       box.className = 'result';
       box.innerHTML = tb +
@@ -643,6 +670,7 @@ body.closed [data-undo] { display: none; }
   function commitFound(status) {
     if (isClosed()) return;
     var cur = S.cur; if (!cur || cur.kind !== 'found') return;
+    if (TEAM[cur.row[F.id]] && !S.results[cur.row[F.id]]) return;
     var r = cur.row, sit = $('#sit') ? $('#sit').value : SITUACOES[0], st = stamp();
     var plt = r[F.et] || ($('#placaNova') && $('#placaNova').value.trim() ? fmtPlate($('#placaNova').value) : r[F.id]);
     S.results[r[F.id]] = { id: r[F.id], plate: plt, desc: r[F.desc], emp: r[F.emp], fil: r[F.fil], conta: r[F.conta], status: status,
@@ -653,6 +681,7 @@ body.closed [data-undo] { display: none; }
   function commitOther(status) {
     if (isClosed()) return;
     var cur = S.cur; if (!cur || cur.kind !== 'other') return;
+    if (TEAM[cur.row[F.id]] && !S.results[cur.row[F.id]]) return;
     var r = cur.row, obs = $('#obs').value.trim(), onde = $('#onde').value.trim(), st = stamp();
     if (status === 'erro' && !obs) { $('#msg').textContent = 'Explique o erro no campo de observações.'; $('#obs').focus(); return; }
     var auto = status === 'transf' ? 'Base indicava ' + r[F.fil] + '; encontrado em ' + S.unit + '.' : '';
@@ -810,7 +839,7 @@ body.closed [data-undo] { display: none; }
     var k = norm($('#plate').value);
     if (S.cur && S.cur.kind === 'found' && k === S.cur.key) {
       var te = TEAM[S.cur.row[F.id]];
-      if (te && !S.results[S.cur.row[F.id]]) { toast('Já contado por ' + te.conferente + ' ' + agoTxt(te.criado_em) + '. Toque em Confere para contar de novo.'); return; }
+      if (te && !S.results[S.cur.row[F.id]]) { toast('Já contado por ' + te.conferente + ' ' + agoTxt(te.criado_em) + '. Não precisa contar de novo.'); return; }
       commitFound('ok'); return;
     }
     S.wiz = null; search();
